@@ -352,10 +352,20 @@ def main():
             at += n
             res = compare(rnd, mine, window)
             head = "match %d round %d" % (match.n, k)
+            if window is not None and res[0] is not None:
+                # a guess run into the round's end: the frames that put it right come between the rounds. It's back in
+                # step if the next round is within the window, or (the match's last round) if it began at a guessed input
+                last = k + 1 == len(match.rounds)
+                nxt = None if last else match.rounds[k + 1]
+                if (not last and any(check(nxt, port[at:], t) is None
+                                     for t in range(min(window, len(port) - at, len(nxt.frames) - 1)))) or \
+                        (last and all(d[0].startswith("Psw") for d in res[1])):
+                    res = (None, None, res[2], res[3], res[4] + [(res[0], len(mine) - res[0] + 1, res[1])])
             if window is not None:
                 back = "; back in step after %s" % ", ".join("%d from game frame %d" % (r[1], r[0]) for r in res[4])
                 print("%s: %d of %d game frames differ, shown from a guess (most %d in a row); %s" % (
-                    head, res[2], len(mine), res[3], ("lasting from game frame %d" % res[0]) if res[0] is not None
+                    head, res[2], len(mine), res[3], ("port stopped early, %d of its %d game frames" % (len(mine), n))
+                    if len(mine) < n else ("lasting from game frame %d" % res[0]) if res[0] is not None
                     else back[2:] if res[4] else "no lasting difference"))
                 for r in res[4][:3]:
                     print("\n".join("  (from %d) %s: port %s flycast %s" % ((r[0],) + d) for d in r[2][:4]))

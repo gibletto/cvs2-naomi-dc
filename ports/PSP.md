@@ -1,13 +1,11 @@
 # Capcom vs. SNK 2 on the PSP
 
-The Dreamcast version (*Millionaire Fighting 2001*), drawn by the PSP's graphics chip. The arcade version needs
-32 MB of game RAM, more than the PSP has to spare, so the PSP plays the Dreamcast version only. No game data comes
-with it: you need the Japanese Dreamcast disc.
+This plays the Dreamcast version (*Millionaire Fighting 2001*). The arcade version needs more memory than the PSP has
+to spare, so the PSP only plays the Dreamcast one. No game data comes with it: you need the Japanese Dreamcast disc.
 
-It is made for a PSP-2000, PSP-3000 or PSP Go (all 64 MB) with custom firmware. It plays on a PSP and in the PPSSPP
-emulator (set Settings, System, PSP model to PSP-2000/3000). At 222 MHz, the default, the fights run below full
-speed; set the CPU clock to 333 in the options (below) and they run at 58-59 fps on a PSP-3000. The game's loads
-run in the background while it plays, but the VS screen still pauses on its fade as it starts.
+It's made for a PSP-2000, PSP-3000 or PSP Go with custom firmware. It also runs in the PPSSPP emulator (set Settings,
+System, PSP model to PSP-2000/3000). At the PSP's normal clock, fights run a bit slow. Set the CPU clock to 333 in
+the options (below) and they run at close to full speed. The VS screen still pauses for a moment on its fade.
 
 ## The game's data
 
@@ -18,21 +16,26 @@ run in the background while it plays, but the VS screen still pauses on its fade
         env.txt         switches such as CVS2_DISC_PACK=0, one NAME=value a line (optional)
         cvs2.log        the last run's log
 
-The disc goes in `disc/`: a CHD, a GDI with its tracks, a CUE with its BINs, an ISO (or BIN) of track 3, or the
-files already extracted. The memory stick takes about 20 ms to open each file, so the game reads the disc from one
-file:
+Put the disc in `disc/`: a CHD, a GDI with its tracks, a CUE with its BINs, an ISO (or BIN) of track 3, or the files
+already extracted.
 
-- An image (GDI, CUE, ISO) is read where it is.
-- Loose files are copied once, at the first start, into `disc/CVS2DISC.PAK` (about 220 MB, roughly a minute, on a
-  "ONE-TIME DISC PACK" screen), then read back and checked. It needs 230 MB free on the memory stick; with less,
-  that start says so and reads the loose files as they are, and the pack is made at a later start once there is
-  room. The loose files are kept; once the pack is made, everything in `disc/` but `CVS2DISC.PAK` may be deleted.
-  If the copy fails for another reason, it leaves `disc/CVS2DISC.NO` saying why, and isn't tried again until that
-  file is deleted.
-- A CHD is unpacked once, at the first start, into that pack.
+Opening files on a memory stick is slow, so the game reads the disc from a single file:
 
-`CVS2_DISC_PACK=0` in `env.txt` turns the pack off: the game reads the loose files again and ignores a pack that is
-there, which can then be deleted. `CVS2_DISC_IN_PLACE=0` unpacks an image rather than reading it in place.
+- A GDI, CUE or ISO is read where it is.
+- A CHD is unpacked once, on the first start, into `disc/CVS2DISC.PAK` (about 220 MB).
+- Loose files are copied once into that same pack, on a "ONE-TIME DISC PACK" screen that takes about a minute.
+
+About the pack:
+
+- It needs 230 MB free on the memory stick. If there isn't room, the game says so, reads the loose files as they
+  are, and makes the pack on a later start.
+- Once it's made, you can delete everything in `disc/` except `CVS2DISC.PAK`.
+- If it fails for some other reason, `disc/CVS2DISC.NO` says why. Delete that file to try again.
+
+Switches for `env.txt`:
+
+- `CVS2_DISC_PACK=0`: don't use the pack; read the loose files. You can then delete the pack.
+- `CVS2_DISC_IN_PLACE=0`: unpack an image into the pack instead of reading it where it is.
 
 ## Controls
 
@@ -49,31 +52,28 @@ The buttons are the Dreamcast pad's X Y L A B R, in that order.
 
 ## Settings
 
-SELECT + TRIANGLE opens the options over the game: the CPU clock and the screen (4:3 or stretched). START goes back
-to the game. They are kept in `cvs2.cfg`, one `key = value` a line. The game writes it at its first start with
-every setting commented out, each with its default and a note: to change a setting, remove the # at the start of its
-line and set its value. A newer version adds the settings it brings to an older file, at its end, and leaves your
-own lines as they are. The settings:
+SELECT + TRIANGLE opens the options over the game, for the CPU clock and the screen. START goes back to the game.
 
-- `clock = 222`, `266` or `333`: the CPU's MHz, the bus at half. 222, the PSP's own speed, is the default. A new
-  clock takes effect when the game next starts.
-- `scale = stretch` fills the screen; the default keeps 4:3, with CvS2's diamonds in the bars beside it.
-- `pillars = off` leaves those bars black.
-- `sound_limit = off` lets the sound clip where loud voices meet the music, as the arcade board's own mix does;
-  on by default, which keeps the sound within range.
-- `unlock = all` (set in the file, when the game next starts) opens Shin Akuma, God Rugal, the hidden stages and
-  the options' secrets in each game; the memory card keeps only what was really won. `earned`, the default, leaves
-  them to be won.
+Settings are kept in `cvs2.cfg`, one `key = value` per line. The first start writes every setting into it, commented
+out, with its default and a note. To change one, remove the `#` at the start of its line and set the value. A newer
+version adds its new settings at the end and leaves yours alone.
 
-The options are written in the game's own font, read from the disc's `FONT.BIN`.
+- `clock = 222`, `266` or `333`: the CPU speed in MHz. 222, the PSP's normal speed, is the default. A new clock
+  takes effect the next time you start the game.
+- `scale = stretch`: fill the screen. By default it keeps 4:3, with CvS2's diamonds in the bars on each side.
+- `pillars = off`: leave the side bars black.
+- `sound_limit = off`: let loud voices clip over the music, like the arcade board's own mix. It's on by default,
+  which keeps the sound in range.
+- `unlock = all`: open Shin Akuma, God Rugal, the hidden stages and the options' secrets. Set it in the file; it takes
+  effect the next time you start the game. The memory card only keeps what you really won. The default, `earned`,
+  leaves them for you to win.
 
 ## Building it
 
-With pspdev (the decompilation is the folder above, or `-DCVS2_DECOMP=path`):
+With pspdev (the decompilation in the folder above, or `-DCVS2_DECOMP=path`):
 
     psp-cmake -G Ninja -B build-psp
     ninja -C build-psp
 
-makes `build-psp/EBOOT.PBP`, with the game's RAM moved to where the PSP has memory (0x0A000000, the Dreamcast's
-16 MB). Its XMB icon and background are made at configure time by `port/tools/art.py`, from
-`port/data/art`; its XMB music is `port/psp/SND0.AT3`.
+That makes `build-psp/EBOOT.PBP`. Its XMB icon and background are made from `port/data/art` (by `port/tools/art.py`)
+when you configure, and its XMB music is `port/psp/SND0.AT3`.

@@ -17,7 +17,8 @@
 
 #define PARTS_MOST 64           /* the marks one can go back to, unless the watch says */
 #define CHUNK 64                /* pages a piece of the log holds */
-#define SPARE_BYTES (12u << 20) /* the log kept ready at each mark, unless the watch says: a report can't allocate */
+/* Spare log room kept ready at each mark (a fault handler can't allocate): enough for every page, since a part logs
+   a page at most once. The game's first frame writes over half its RAM */
 #define ZONES_MOST 8
 #define HOT_AFTER 3
 #define COLD_AFTER 8            /* unless the watch says */
@@ -300,7 +301,7 @@ int state_undo_start(const STATE_WATCH* watch, void* const* p, const size_t* n, 
     }
     parts_most = w->parts > 0 ? w->parts : PARTS_MOST;
     cold_after = w->cold_after > 0 ? w->cold_after : COLD_AFTER;
-    spare_want = (int)((w->spare > 0 ? w->spare : SPARE_BYTES) / (CHUNK * page_n));
+    spare_want = (int)(w->spare > 0 ? w->spare / (CHUNK * page_n) : (npages + CHUNK - 1) / CHUNK);
     spare_want = spare_want > 0 ? spare_want : 1;
     if (getenv("CVS2_STATE_SPARE_KB") != NULL) {      /* a test: a log this small fills */
         spare_want = (int)(((size_t)atoi(getenv("CVS2_STATE_SPARE_KB")) << 10) / (CHUNK * page_n));

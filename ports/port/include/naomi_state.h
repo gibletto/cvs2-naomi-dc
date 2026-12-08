@@ -19,6 +19,7 @@ void state_add_kept(void* p, size_t n, const char* name);
 void board_state(STATE_ADD add);        /* naomi_board.c */
 void nla_state(STATE_ADD add);          /* nl_am.c */
 void nl_state(STATE_ADD add);           /* nl_xmtr.c: the library's own work */
+void nl_state_min(STATE_ADD add);       /* the part the game reads back, for replays without drawing */
 void nl_matrices(const void** p, size_t* n);    /* the game's matrix stack, given to nlInitMatrix */
 void dc_state(STATE_ADD add);           /* port/dc: Shinobi's and the disc's */
 void dc_pads_state(STATE_ADD add);
@@ -133,6 +134,9 @@ uint32_t state_checksum(const STATE* s);        /* right after its save */
    frame before (frame before, made by now; 0 if none) for the session to compare, and this frame's started, made in
    shares at each save (state_checksum_step, with the session's frame) up to the save of frame by */
 uint32_t state_checksum_later(const STATE* s, unsigned frame, unsigned before, unsigned by);
+uint32_t state_mode_id(void);           /* hash of the state list and no-draw setting (0: whole state) */
+int state_resim_nodraw(void);           /* 1: replayed frames aren't drawn */
+extern const char state_min_text[];     /* the built-in state list (state_min.c) */
 void state_checksum_step(unsigned frame);
 void state_checksum_later_report(void);
 extern int state_sums_only;             /* set before state_init: no saves, only state_sum_rolling (delay-based play) */

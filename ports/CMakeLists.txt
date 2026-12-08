@@ -164,6 +164,21 @@ if(CVS2_CHECK)
     list(APPEND GAME_OPTIONS -fsanitize=float-cast-overflow,shift-exponent,bounds,integer-divide-by-zero
          -fsanitize-recover=all)
 endif()
+# every read and write the game makes, traced for finding rollback's smallest state (port/sys/mem_trace.c): a slow
+# build for tests. The thread sanitizer's calls, which come for every access, globals too; library copies go through
+# the link's wraps
+option(CVS2_MTRACE "the memory trace for rollback's smallest state" OFF)
+set(MTRACE_PORT)
+if(CVS2_MTRACE)
+    set(MTRACE_PARAMS -fsanitize=thread --param=tsan-instrument-func-entry-exit=0 -fno-builtin-memcpy
+        -fno-builtin-memmove -fno-builtin-memset -fno-builtin-memcmp -fno-builtin-strcpy -fno-builtin-strlen)
+    list(APPEND GAME_OPTIONS ${MTRACE_PARAMS})
+    set(MTRACE_PORT ${MTRACE_PARAMS} -DCVS2_MTRACE)
+    set(MTRACE_LINK)
+    foreach(f memcpy memmove memset memcmp strcpy strncpy strcat strcmp strncmp strlen sprintf vsprintf)
+        list(APPEND MTRACE_LINK -Wl,--wrap=${f})
+    endforeach()
+endif()
 option(CVS2_DC "the Dreamcast version beside the arcade's" ON)
 # the US disc's (GDL-0008) beside GDL-0007A's: AUTO takes it when the decomp links its game all from C (cvs2us.sub),
 # at each configure, but not on the PSP (the Dreamcast's alone). The Old 3DS test build has it as cvs2.cia does (an
@@ -287,17 +302,32 @@ option(CTR_SOFT "3DS: build in the software renderer, for checks" OFF)
 option(CVS2_PROF "3DS: time the frame's parts" OFF)
 option(CVS2_PROF_FUNCS "3DS: with CVS2_PROF, sample the game's functions" OFF)
 option(CVS2_PROF_GAMEZ "3DS: with CVS2_PROF, time the game's frame by its routines" OFF)
+option(CVS2_GAMEZ "not the 3DS: time the game's frame by its routines, frames run again apart (port/sys/gamez_host.c)" OFF)
 set(PROGRAM_WRAPS -Wl,--wrap=lz_unpack16)
 set(PROGRAM_WRAP_SOURCES)
+# the calls between the game's modules to these go through port/ctr/ctr_gamez_wrap.c, inside each program
+set(GAMEZ_ROUTINES System_Main load_main sound_vsync CS_key_repeat vms_check col_send GameMainMove
+    all_work_move pl_work_move ScrollMainMove stage_frame pl_hit_work_set bg_move fog_init hit_ck0 vs_sys_move
+    flash_move disp_prio_clr pl_work_disp game_disp sprite_disp sprite_tex_set lz_unpack Work_move Work_trans)
+# CVS2_GAMEZ: the game programs' (not the test program's) calls between modules to these through port/sys/gamez_wrap.c
+# (its list, GAMEZ in port/sys/gamez.h)
+set(GAMEZ_HOST_WRAPS)
+set(GAMEZ_HOST_SOURCES)
+if(CVS2_GAMEZ AND NOT NINTENDO_3DS)
+    foreach(fn System_Main load_main sound_vsync CS_key_repeat col_send GameMainMove
+               move_player_work oshi_move hit_ck0 plt_move ScrollMainMove camera_move fog_move stage_set_move
+               Hitck_move Work_move SerifuMove game_disp scene_disp_f char_disp char_cache_move Work_trans pl_disp
+               mes_font_start mes_font_end)
+        list(APPEND GAMEZ_HOST_WRAPS -Wl,--wrap=${fn})
+    endforeach()
+    set(GAMEZ_HOST_SOURCES ${PORT}/sys/gamez_wrap.c)
+    add_compile_definitions(CVS2_GAMEZ)
+endif()
 if(NINTENDO_3DS AND CVS2_PROF)
     add_compile_definitions(CVS2_PROF)
     if(CVS2_PROF_GAMEZ)
         add_compile_definitions(CVS2_PROF_GAMEZ)
-        # the calls between the game's modules to these go through port/ctr/ctr_gamez_wrap.c, inside each program
-        foreach(fn System_Main GameTrans SysTrans2 load_main sound_vsync CS_key_repeat vms_check col_send GameMainMove
-                   all_work_move pl_work_move ScrollMainMove stage_frame pl_hit_work_set bg_move fog_init hit_ck0 vs_sys_move
-                   flash_move disp_prio_clr pl_work_disp game_disp sprite_disp sprite_tex_set lz_unpack
-                   Work_move Work_trans)
+        foreach(fn ${GAMEZ_ROUTINES})
             list(APPEND PROGRAM_WRAPS -Wl,--wrap=${fn})
         endforeach()
         list(APPEND PROGRAM_WRAP_SOURCES ${PORT}/ctr/ctr_gamez_wrap.c)
@@ -428,7 +458,8 @@ add_library(cvs2_port OBJECT ${NAOMI_SOURCES} ${HOST_SOURCES})
 target_include_directories(cvs2_port PRIVATE ${PORT}/include ${PORT}/sys ${PORT}/render ${PORT}/nl ${PORT}/snd)
 # the library routines take the game's own types from its headers
 set_source_files_properties(${PORT}/naomi/nl_am.c ${PORT}/naomi/maple.c PROPERTIES INCLUDE_DIRECTORIES ${GAME}/include)
-target_compile_options(cvs2_port PRIVATE -O2 -std=gnu17 -fwrapv -fno-strict-aliasing -fsigned-char -Wall ${HOST_ABI} ${HOST_FLOAT})
+target_compile_options(cvs2_port PRIVATE -O2 -std=gnu17 -fwrapv -fno-strict-aliasing -fsigned-char -Wall ${HOST_ABI} ${HOST_FLOAT}
+                       ${MTRACE_PORT})
 if(PSP)
     target_compile_definitions(cvs2_port PRIVATE RD_ABGR)     # the GE's 8888 texels
 elseif(CVS2_SDL3 AND NOT NINTENDO_3DS)
@@ -445,9 +476,15 @@ elseif(NOT NINTENDO_3DS)
 endif()
 # the coroutines and the division by zero, which keep their state when the rest starts again; and the game's state
 # for rollback, which outlasts a restart too
-add_library(cvs2_sys OBJECT ${SYS_SOURCES} ${PORT}/naomi/naomi_state.c ${PORT}/naomi/state_undo.c ${PORT}/sys/state_watch.c)
+add_library(cvs2_sys OBJECT ${SYS_SOURCES} ${PORT}/naomi/naomi_state.c ${PORT}/naomi/state_min.c ${PORT}/naomi/state_undo.c ${PORT}/sys/state_watch.c)
 target_include_directories(cvs2_sys PRIVATE ${PORT}/include ${PORT}/sys)
 target_compile_options(cvs2_sys PRIVATE -O2 -std=gnu17 -Wall ${HOST_FLOAT})
+if(CVS2_MTRACE)
+    target_sources(cvs2_sys PRIVATE ${PORT}/sys/mem_trace.c)
+endif()
+if(CVS2_GAMEZ AND NOT NINTENDO_3DS)
+    target_sources(cvs2_sys PRIVATE ${PORT}/sys/gamez_host.c)
+endif()
 # the names that bracket a relocatable's .data and .bss, linked first and last in it (port/sys/restart.c)
 add_library(cvs2_span_begin OBJECT ${PORT}/game/span_begin.c)
 add_library(cvs2_span_end OBJECT ${PORT}/game/span_end.c)
@@ -591,7 +628,7 @@ function(cvs2_program NAME)
         target_include_directories(${NAME}_local PRIVATE ${PORT}/include ${GAME}/include ${P_INCLUDES})
         target_compile_definitions(${NAME}_local PRIVATE ${P_DEFINITIONS})
         target_compile_options(${NAME}_local PRIVATE -O2 -std=gnu17 -fwrapv -fno-strict-aliasing -fsigned-char -Wall
-                               ${HOST_ABI} ${HOST_FLOAT})
+                               ${HOST_ABI} ${HOST_FLOAT} ${MTRACE_PORT})
         list(APPEND P_HOST ${NAME}_local)
     endif()
     foreach(h ${P_HOST})
@@ -620,8 +657,10 @@ function(cvs2_program NAME)
         COMMENT "Finding what the ${P_PROGRAM} program uses that nothing defines")
     # the game's scene unpack goes to the host's faster one (port/nl/nl_lz.c); the test program has none
     set(WRAP_SOURCES ${PROGRAM_WRAP_SOURCES})
+    set(P_WRAPS ${PROGRAM_WRAPS})
     if(NOT P_TEST)
-        list(APPEND WRAP_SOURCES ${PORT}/game/lz16_wrap.c)
+        list(APPEND WRAP_SOURCES ${PORT}/game/lz16_wrap.c ${PORT}/game/draw_wrap.c ${GAMEZ_HOST_SOURCES})
+        list(APPEND P_WRAPS -Wl,--wrap=GameTrans,--wrap=SysTrans2 ${GAMEZ_HOST_WRAPS})
     endif()
     add_library(${NAME}_gen OBJECT ${OUT}/host_data.c ${OUT}/host_stubs.c ${PORT}/game/program.c ${WRAP_SOURCES})
     target_include_directories(${NAME}_gen PRIVATE ${PORT}/include)
@@ -667,7 +706,7 @@ function(cvs2_program NAME)
         set(BSS_RENAME --rename-section .bss=.pbss.${NAME})
     endif()
     add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/${NAME}.o
-        COMMAND ${CMAKE_C_COMPILER} -r -nostdlib -Wl,-d ${RELOC_FLAGS} ${PROGRAM_WRAPS} @${OUT}/host_alias.rsp
+        COMMAND ${CMAKE_C_COMPILER} -r -nostdlib -Wl,-d ${RELOC_FLAGS} ${P_WRAPS} @${OUT}/host_alias.rsp
                 @${OUT}/span_begin.rsp @${OUT}/game_objects.rsp @${OUT}/gen_objects.rsp @${OUT}/span_end.rsp
                 -o ${OUT}/all.o
         COMMAND ${CMAKE_OBJCOPY} --redefine-syms=${OUT}/host_rename.txt -G ${SYM_PREFIX}${NAME}_program ${BSS_RENAME}
@@ -760,7 +799,8 @@ if(CVS2_DC OR PSP)
                 ${PORT}/dc/dc_eng.c ${PORT}/dc/dc_vcdiff.c
                 ${PORT}/dc/dc_vmu.c)
     target_include_directories(cvs2_dc PRIVATE ${PORT}/include ${GAME}/include ${PORT}/snd)
-    target_compile_options(cvs2_dc PRIVATE -O2 -std=gnu17 -fwrapv -fno-strict-aliasing -fsigned-char -Wall ${HOST_ABI} ${HOST_FLOAT})
+    target_compile_options(cvs2_dc PRIVATE -O2 -std=gnu17 -fwrapv -fno-strict-aliasing -fsigned-char -Wall ${HOST_ABI} ${HOST_FLOAT}
+                           ${MTRACE_PORT})
     cvs2_program(dc PROGRAM dc SUB cvs2dc.sub SYMBOLS symbols_dc.txt POINTERS pointers_dc.tsv SOURCES ${DC_SOURCES}
                  DEFINITIONS TARGET_DC INCLUDES ${GAME}/include ${GAME}/src/dc HOST cvs2_port cvs2_lib cvs2_dc
                  LOCAL ${PORT}/dc/dc_net.c ${PORT}/dc/dc_sio.c ${PORT}/dc/dc_team.c ${FIGHT_LOCAL}
@@ -898,6 +938,7 @@ function(cvs2_executable TARGET)
         target_link_options(${TARGET} PRIVATE -static-libstdc++ -static-libgcc)
     endif()
     target_compile_options(${TARGET} PRIVATE -O2 -std=gnu17 -Wall ${HOST_FLOAT})
+    target_link_options(${TARGET} PRIVATE ${MTRACE_LINK})
     foreach(p ${ARGN})
         # the addresses of the names the program keeps in place (NAME.sys_font_thd)
         target_link_options(${TARGET} PRIVATE @${GEN}/${p}/host_defsyms.rsp)

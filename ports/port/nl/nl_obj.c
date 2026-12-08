@@ -1557,10 +1557,15 @@ int nlObjPutLoadTexture(int* obj, const NLthd* thd) {
     return 0;
 }
 
+/* the light alone: the game sets it as it plays, the rest as it draws */
+void nl_light_state(void (*add)(void* p, size_t n, const char* name)) {
+    add(&light, sizeof light, "obj light");
+}
+
 /* the model routines' settings the game leaves set (the faces kept between groups are the drawing's, which a
    frame run again leaves out) */
 void nl_obj_state(void (*add)(void* p, size_t n, const char* name)) {
-    add(&light, sizeof light, "obj light");
+    nl_light_state(add);
     add(&global_ambience, sizeof global_ambience, "obj ambience");
     add(&trnsl_blend, sizeof trnsl_blend, "obj trnsl_blend");
 }

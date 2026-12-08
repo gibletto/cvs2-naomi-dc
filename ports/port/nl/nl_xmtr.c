@@ -512,6 +512,7 @@ extern NLV4 nl_sideclip_vector[4];
 extern uint8_t nl_objput_param[0x2c];
 void nl_work_state(STATE_ADD add);     /* nl_work.c */
 void nl_obj_state(STATE_ADD add);      /* nl_obj.c */
+void nl_light_state(STATE_ADD add);
 void nl_cvs2_state(STATE_ADD add);     /* nl_cvs2.c */
 void nl_strip_state(STATE_ADD add);    /* nl_strip.c */
 void nl_sprite_state(STATE_ADD add);   /* nl_sprite.c */
@@ -522,6 +523,17 @@ void nl_palette_state(STATE_ADD add);  /* nl_tex.c */
 void nl_matrices(const void** p, size_t* n) {
     *p = nlMatrixStack[1].base;
     *n = nlMatrixStack[1].base != NULL ? (size_t)(nlMatrixStack[1].max + 1) * sizeof(NLMTX) : 0;
+}
+
+/* CVS2_STATE_MIN's: the drawing remakes the rest each frame it draws */
+void nl_state_min(STATE_ADD add) {
+    ADD(nl_projectMatrixWidth);
+    ADD(nl_projectMatrixHeight);
+    ADD(nl_projectMatrixLeft);
+    ADD(nl_projectMatrixTop);
+    ADD(nl_projConvMat);
+    nl_light_state(add);
+    nl_palette_state(add);
 }
 
 void nl_state(STATE_ADD add) {

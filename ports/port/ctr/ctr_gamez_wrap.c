@@ -12,8 +12,7 @@
     }
 
 WRAP(System_Main, GZ_SYSTEM_MAIN)
-WRAP(GameTrans, GZ_SYS_TRANS)
-WRAP(SysTrans2, GZ_SYS_TRANS2)
+/* GameTrans and SysTrans2: port/game/draw_wrap.c */
 WRAP(load_main, GZ_LOAD_MAIN)
 WRAP(sound_vsync, GZ_SOUND_VSYNC)
 WRAP(vms_check, GZ_VMS_CHECK)

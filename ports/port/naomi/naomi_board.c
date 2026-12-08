@@ -28,6 +28,17 @@
 #include "nl_port.h"
 #include "snd.h"
 #include "frame_log.h"
+#ifdef CVS2_GAMEZ
+#include "../sys/gamez.h"
+#define GZ_IN(zone) gamez_in(zone)
+#define GZ_OUT() gamez_out()
+#else
+#define GZ_IN(zone)
+#define GZ_OUT()
+#endif
+#ifdef CVS2_MTRACE
+#include "mem_trace.h"
+#endif
 
 FRAME_LOG fl;               /* the frame's counters, for CVS2_FRAMELOG (frame_log.h) */
 
@@ -363,6 +374,12 @@ static void float_mode(void) {
 void naomi_run_frame(void) {
     int discard = rd_discard;
     PROF_START(t0);
+#ifdef CVS2_MTRACE
+    mtrace_frame();
+#endif
+#ifdef CVS2_GAMEZ
+    gamez_frame(1);
+#endif
     float_mode();
     if (!board_resim) {
         /* the sound made what the game's state asks, after frames run again that asked for other things */
@@ -378,12 +395,16 @@ void naomi_run_frame(void) {
     render_done = 0;
     nla_frame_input();
     if (frame_fn != NULL) {
+        GZ_IN(GZH_FRAME_FN);
         frame_fn();
+        GZ_OUT();
     }
     PROF_STOP(PZ_GAME_SETUP, t0);
     if (intr[1] != NULL) {
         PROF_START(t1);
+        GZ_IN(GZH_VBLANK);
         intr[1]();                  /* vertical blank in */
+        GZ_OUT();
         PROF_STOP(PZ_GAME_IRQ, t1);
     }
     if (frames == 1) {
@@ -396,6 +417,9 @@ void naomi_run_frame(void) {
     if (board_resim) {
         rd_discard = discard;
     }
+#ifdef CVS2_GAMEZ
+    gamez_frame(0);
+#endif
 }
 
 __attribute__((section(".text.nlhot"))) unsigned host_frame(void) {
@@ -426,17 +450,43 @@ static __attribute__((noinline)) char* stack_low(void) {
    below the floor */
 #define WAIT_FLOOR (96 << 10)
 
-/* A routine that reads a local it never set reads what the stack held: the stack below the wait is cleared as the
-   game goes on, so that what it reads is the same each time a frame is run, and after a load. CVS2_STATE_FILL=n fills
-   it with n instead, to find such reads. */
+/* A routine that reads a local it never set gets whatever was on the stack. We clear the stack below the wait point
+   each frame so that read is the same every time a frame runs, including after a load. The first time we clear all
+   of it down to the floor, then only as deep as frames go, with room to spare (a fight uses under 30 KB).
+   CVS2_STATE_FILL=n fills with n instead, to find such reads. */
+#define CLEAR_BELOW (40 << 10)
 static int stack_fill = -1;
 
 static __attribute__((noinline)) void wait_deep(void) {
+    static int cleared;
+    char* floor = stack_top - WAIT_FLOOR;
+    char* low;
     coro_switch(host_coro);
+    low = wait_low - floor > CLEAR_BELOW ? wait_low - CLEAR_BELOW : floor;    /* a load can move the wait point */
     if (stack_fill < 0) {
         stack_fill = getenv("CVS2_STATE_FILL") != NULL ? atoi(getenv("CVS2_STATE_FILL")) & 0xFF : 0;
     }
-    memset(stack_top - WAIT_FLOOR, stack_fill, (size_t)(wait_low - (stack_top - WAIT_FLOOR)));
+    if (!cleared) {
+        cleared = 1;
+        low = floor;
+    }
+#ifdef CVS2_GAMEZ
+    {
+        /* check now and then for a frame that used more stack than we clear */
+        static unsigned told;
+        const char* q = frames % 256 == 0 ? floor : low;
+        while (q < low && *q == (char)stack_fill) {
+            q++;
+        }
+        if (q < low && told++ < 8) {
+            host_log("stack: frame %u wrote %lu bytes below the wait, past the clear", (unsigned)frames,
+                     (unsigned long)(wait_low - q));
+        }
+    }
+#endif
+    GZ_IN(GZH_STACK_CLEAR);
+    memset(low, stack_fill, (size_t)(wait_low - low));
+    GZ_OUT();
     if (state_jump) {
         state_jump = 0;
         __builtin_longjmp(wait_jb, 1);
@@ -451,12 +501,14 @@ void nlWaitVSync(void) {
     }
     nl_trace = (int)frames + 1 == trace_at;
     x87_check();
+    GZ_IN(GZH_FRAME_END);
     nl_tex_frame();
     if (board_resim) {
         rd_begin_frame();
     } else {
         host_present();
     }
+    GZ_OUT();
     if (!state_on) {
         coro_switch(host_coro);
         return;

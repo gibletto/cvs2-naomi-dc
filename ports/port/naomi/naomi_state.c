@@ -3,6 +3,9 @@
  * frames use, and the game's stack where it waits. Saved and loaded whole, for rollback; with checks:
  *
  *   CVS2_STATE_RAM=all|LO-HI,...   main RAM kept (SH-4 addresses; default all)
+ *   CVS2_STATE_MIN=file|all        save only the variables a memory trace found to be state, from this file (unset:
+ *                                  the built-in list, state_min.c), plus the stack; main RAM and the program's data
+ *                                  go through the undo log. all: save the whole state
  *   CVS2_STATE_TEST=N              each frame, the last 1..N frames (in turn) loaded and run again, and compared
  *   CVS2_STATE_TEST_AHEAD=n        and before each load, n frames run on past the last save and thrown away, as
  *                                  limited saving and predicted frames do
@@ -27,6 +30,7 @@
  */
 
 #include <stdio.h>
+#include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -87,6 +91,20 @@ static struct {
 } ahead;
 static uint64_t now_ticks(void);
 static double ticks_ms(uint64_t t);
+
+/* one range of the small state */
+typedef struct {
+    char* p;
+    size_t n;
+    int sum;                /* checksummed (0 for "nosum": drawing writes there too) */
+    uint32_t seed;          /* checksum seed: the variable's id plus the offset */
+} MIN_RANGE;
+static MIN_RANGE* min_r;
+static int nmin;
+static int min_ram;         /* the list has main RAM ranges; if not, the undo log keeps all of main RAM */
+/* CVS2_STATE_MIN_UNDO=1: the program's data and bss go through the undo log too, and the ranges are only read in
+   place for the checksum. A save then copies just the pages written since the last one */
+static int min_live;
 
 static size_t kept(int i) {
     return region[i].live ? 0 : region[i].n;
@@ -170,6 +188,237 @@ static void undo_start(void) {
     }
 }
 
+/* look up a variable by id (the list is sorted by id) */
+static const STATE_SYM* sym_find(const STATE_SYM* syms, unsigned n, uint32_t id) {
+    unsigned lo = 0, hi = n;
+    while (lo < hi) {
+        unsigned mid = lo + (hi - lo) / 2;
+        if (syms[mid].id < id) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo < n && syms[lo].id == id ? &syms[lo] : NULL;
+}
+
+/* The list of what the small state keeps (made by port/tools/mtrace.py names). One range a line:
+     sym ID OFF LEN     LEN bytes at OFF in variable ID (ID from state_syms.py, the same on every build; OFF in hex)
+     ram OFF LEN        LEN bytes at OFF in main RAM
+     nosum ...          kept, but left out of the checksum
+     skip sym ID        never kept (scratch buffers like textures)
+   Every bss variable the list doesn't mention is kept anyway, without a checksum. That way a variable added or
+   renamed in the decomp after the list was made is still saved. A line for a variable this build doesn't have is
+   ignored. A range is cut at the next variable (padding differs by host), and any bytes past a variable's last line
+   are kept too. A bad line, or a range outside its variable or main RAM, rejects the whole list */
+enum { STATE_MIN_MOST = 4 << 20 };  /* cap on the ranges' total (all the game's data is less) */
+
+/* The list's text: the built-in one (state_min.c) if CVS2_STATE_MIN is unset, a file's if it names one, NULL for
+   CVS2_STATE_MIN=all (save the whole state). Sets *bad if the file can't be read. The caller frees it */
+static char* min_lines(int* bad) {
+    const char* path = getenv("CVS2_STATE_MIN");
+    char* text = NULL;
+    FILE* f;
+    long n = -1;
+    *bad = 0;
+    if (path == NULL) {
+        size_t k = strlen(state_min_text) + 1;
+        text = malloc(k);
+        *bad = text == NULL;
+        return text != NULL ? memcpy(text, state_min_text, k) : NULL;
+    }
+    if (strcmp(path, "all") == 0) {
+        return NULL;
+    }
+    f = fopen(path, "rb");
+    if (f != NULL && fseek(f, 0, SEEK_END) == 0) {
+        n = ftell(f);
+    }
+    if (n >= 0 && n < (1L << 20) && fseek(f, 0, SEEK_SET) == 0 && (text = malloc((size_t)n + 1)) != NULL) {
+        text[fread(text, 1, (size_t)n, f)] = 0;
+    }
+    if (f != NULL) {
+        fclose(f);
+    }
+    if (text == NULL) {
+        host_log("state: can't read %s", path);
+        *bad = 1;
+    }
+    return text;
+}
+
+/* adds a range; 0 if the state would get too big */
+static int min_add(char* p, size_t n, int sum, uint32_t seed) {
+    static int most;
+    if (n > STATE_MIN_MOST - fixed_bytes) {
+        return 0;                               /* bigger than any real state: a bad list */
+    }
+    if (min_r == NULL) {
+        most = 0;
+    }
+    if (nmin == most) {
+        MIN_RANGE* more;
+        int k = most ? most * 2 : 1024;
+        more = realloc(min_r, (size_t)k * sizeof *min_r);
+        if (more == NULL) {
+            return 0;
+        }
+        min_r = more;
+        most = k;
+    }
+    min_r[nmin].p = p;
+    min_r[nmin].n = n;
+    min_r[nmin].sum = sum;
+    min_r[nmin].seed = seed;
+    fixed_bytes += n;
+    nmin++;
+    return 1;
+}
+
+static int min_read(const HOST_PROGRAM* p) {
+    unsigned nsyms, i;
+    const STATE_SYM* syms = state_syms(p, &nsyms);
+    const char* path = getenv("CVS2_STATE_MIN") != NULL ? getenv("CVS2_STATE_MIN") : "the build's list";
+    char line[160];
+    int bad = 0, lines = 0, gone = 0;
+    char* text = min_lines(&bad);
+    const char* next = text;
+    uint32_t* upto = syms != NULL && nsyms > 0 ? calloc(nsyms, sizeof *upto) : NULL;   /* where each variable's lines end */
+    unsigned char* named = upto != NULL ? calloc(nsyms, 1) : NULL;
+    free(min_r);            /* drop what an earlier session read */
+    min_r = NULL;
+    nmin = min_ram = min_live = 0;
+    bad |= text == NULL || named == NULL;
+    while (!bad && *next != 0) {
+        size_t k = strcspn(next, "\n");
+        char* at = line;
+        char* end;
+        unsigned long id = 0, off, len;
+        char *lo, *hi;
+        int sum = 1, ram = 0;
+        const STATE_SYM* s = NULL;
+        lines++;
+        if (k >= sizeof line) {
+            bad = 1;
+            break;
+        }
+        memcpy(line, next, k);
+        line[k] = 0;
+        next += k + (next[k] != 0);
+        line[strcspn(line, "\r")] = 0;
+        if (strncmp(at, "skip sym ", 9) == 0) {
+            id = isxdigit((unsigned char)at[9]) ? strtoul(at + 9, &end, 16) : 0;
+            bad = !isxdigit((unsigned char)at[9]) || *end != 0;
+            s = bad ? NULL : sym_find(syms, nsyms, (uint32_t)id);
+            if (s != NULL) {
+                named[s - syms] = 1;
+                upto[s - syms] = s->size;
+            }
+            continue;
+        }
+        if (strncmp(at, "nosum ", 6) == 0) {
+            at += 6;
+            sum = 0;
+        }
+        if (strncmp(at, "sym ", 4) == 0) {
+            id = isxdigit((unsigned char)at[4]) ? strtoul(at + 4, &end, 16) : 0;
+            end = isxdigit((unsigned char)at[4]) ? end : at + 4;
+            if (end == at + 4 || *end != ' ') {
+                bad = 1;
+                break;
+            }
+            s = sym_find(syms, nsyms, (uint32_t)id);
+            lo = s != NULL ? (s->bss ? p->span.bss : p->span.data) + s->off : NULL;
+            hi = s != NULL ? lo + s->size : NULL;
+            at = end + 1;
+            off = isxdigit((unsigned char)*at) ? strtoul(at, &end, 16) : 0;
+            end = isxdigit((unsigned char)*at) ? end : at;
+        } else if (strncmp(at, "ram ", 4) == 0) {
+            lo = HOST_RAM(SH4_RAM_BASE);
+            hi = lo + host_ram_size;
+            at += 4;
+            off = isxdigit((unsigned char)*at) ? strtoul(at, &end, 16) : 0;
+            end = isxdigit((unsigned char)*at) ? end : at;
+            min_ram = ram = 1;
+        } else {
+            bad = *at != 0;     /* skip empty lines */
+            continue;
+        }
+        bad = end == at || *end != ' ';
+        at = end + 1;
+        len = isdigit((unsigned char)*at) ? strtoul(at, &end, 10) : 0;   /* no sign, no spaces */
+        bad |= !isdigit((unsigned char)*at) || *end != 0 || len == 0;
+        if (!bad && !ram && s == NULL) {
+            gone++;
+            continue;
+        }
+        if (bad || off >= (unsigned long)(hi - lo) || (ram && len > (unsigned long)(hi - lo) - off)) {
+            bad = 1;
+            break;
+        }
+        if (len > (unsigned long)(hi - lo) - off) {
+            len = (unsigned long)(hi - lo) - off;   /* padding differs by host */
+        }
+        if (s != NULL) {
+            named[s - syms] = 1;
+            upto[s - syms] = off + len > upto[s - syms] ? (uint32_t)(off + len) : upto[s - syms];
+        }
+        bad = !min_add(lo + off, len, sum, (uint32_t)(id + off));
+    }
+    /* bss variables the list didn't mention, and bytes past a variable's last line */
+    for (i = 0; !bad && i < nsyms; i++) {
+        const STATE_SYM* s = &syms[i];
+        if ((named[i] || s->bss) && upto[i] < s->size) {
+            bad = !min_add((s->bss ? p->span.bss : p->span.data) + s->off + upto[i], s->size - upto[i], 0,
+                           s->id + upto[i]);
+        }
+    }
+    free(text);
+    free(upto);
+    free(named);
+    if (bad) {
+        host_log("state: %s line %d isn't a range inside one of the game's names; no state kept", path, lines);
+        free(min_r);
+        min_r = NULL;
+        nmin = 0;
+        fixed_bytes = 0;
+        return 0;
+    }
+    host_log("state: %d ranges from %s, %lu bytes", nmin, path, (unsigned long)fixed_bytes);
+    if (gone > 0) {
+        host_log("state: %d lines name variables this build doesn't have (renamed?), ignored", gone);
+    }
+    return nmin > 0;
+}
+
+/* A hash of the list and of the no-draw setting, mixed into the build id so both players must use the same. 0 when
+   the whole state is saved */
+uint32_t state_mode_id(void) {
+    int bad;
+    char* text = min_lines(&bad);
+    uint32_t h = 2166136261u;
+    const char* c;
+    if (text == NULL) {
+        return bad;
+    }
+    for (c = text; *c != 0; c++) {
+        h = (h ^ (uint32_t)(unsigned char)*c) * 16777619u;
+    }
+    free(text);
+    if (state_resim_nodraw()) {
+        h ^= 0x5A5A5A5Au;
+    }
+    return h | 2;
+}
+
+/* Skip drawing when rollback replays frames. CVS2_RESIM_NODRAW decides if set. Otherwise on with the small state
+   (its checksum leaves out what drawing writes) and off with the whole state */
+int state_resim_nodraw(void) {
+    const char* e = getenv("CVS2_RESIM_NODRAW");
+    const char* m = getenv("CVS2_STATE_MIN");
+    return e != NULL ? atoi(e) != 0 : m == NULL || strcmp(m, "all") != 0;
+}
+
 int state_init(void) {
     const HOST_PROGRAM* p = board_program();
     int level;
@@ -178,6 +427,52 @@ int state_init(void) {
     }
     if (p == NULL) {
         return 0;
+    }
+    if ((getenv("CVS2_STATE_MIN") == NULL || strcmp(getenv("CVS2_STATE_MIN"), "all") != 0) && !state_sums_only) {
+        if (!min_read(p)) {
+            return 0;
+        }
+        /* the port's own state, and the part of the graphics library's the game reads back (nl_state_min) */
+        board_state(add);
+        nla_state(add);
+        nl_state_min(add);
+        snd_state(add);
+        if (state_program != NULL) {
+            state_program(add);
+        }
+        if (getenv("CVS2_STATE_MIN_UNDO") != NULL && atoi(getenv("CVS2_STATE_MIN_UNDO")) != 0 &&
+            (watch = state_watch_host()) != NULL) {
+            int i;
+            for (i = 0; i < nmin; i++) {
+                fixed_bytes -= min_r[i].n;
+            }
+            add_kept(p->span.data, (size_t)(p->span.data_end - p->span.data), "program data", 1);
+            add_kept(p->span.bss, (size_t)(p->span.bss_end - p->span.bss), "program bss", 1);
+            min_live = 1, min_ram = 0;      /* main RAM ranges are read in place too */
+        }
+        if (!min_ram) {
+            /* main RAM through the undo log: a fight writes a page or two a frame, loading a file much more */
+            watch = state_watch_host();
+            add_kept(HOST_RAM(SH4_RAM_BASE), host_ram_size, "ram", watch != NULL);
+            /* and the program's data, in case a character or stage no trace played writes there */
+            if (!min_live) {
+                add_kept(p->span.data, (size_t)(p->span.data_end - p->span.data), "program data", watch != NULL);
+            }
+            ram_all = 1;
+            if (watch != NULL) {
+                undo_start();
+            }
+        }
+        stack_most = 128u << 10;
+        if (getenv("CVS2_STATE_REGIONS") != NULL) {
+            int i;
+            for (i = 0; i < nregions; i++) {
+                host_log("state: %-24s %7lu bytes%s", region[i].name, (unsigned long)region[i].n,
+                         region[i].live ? " (the undo log's)" : "");
+            }
+        }
+        inited = 1;
+        return 1;
     }
     /* CVS2_STATE_UNDO=0: all copied; 1: main RAM kept by the undo log; 2 (unless told): the program's data and bss
        too */
@@ -229,6 +524,10 @@ void state_save(STATE* s) {
         }
         memcpy(at, region[i].p, region[i].n);
         at += region[i].n;
+    }
+    for (i = 0; i < nmin && !min_live; i++) {
+        memcpy(at, min_r[i].p, min_r[i].n);
+        at += min_r[i].n;
     }
     if (undo && ahead.on && ahead.frame == host_frame()) {
         if (ahead.check) {
@@ -283,10 +582,13 @@ int state_kept(const STATE* s) {
     return s->frame != NOT_KEPT;
 }
 
+static void cells_keep(int back);
+
 void state_load(const STATE* s) {
     const unsigned char* at = s->data;
     int i;
     ahead.on = 0;
+    cells_keep(0);
     if (undo) {
         uint64_t t = now_ticks();
         if (!state_undo_back(s->mark)) {
@@ -301,7 +603,12 @@ void state_load(const STATE* s) {
             at += region[i].n;
         }
     }
+    for (i = 0; i < nmin && !min_live; i++) {
+        memcpy(min_r[i].p, at, min_r[i].n);
+        at += min_r[i].n;
+    }
     board_stack_load(at, s->stack);
+    cells_keep(1);
     if (state_loaded != NULL) {
         state_loaded();
     }
@@ -399,10 +706,16 @@ void state_peer_image(uint32_t lo, uint32_t hi) {
     pieces_whole = 1;       /* the words in its span hash differently now */
 }
 
+static int syms_done;
+
 static void syms_init(void) {
     const HOST_PROGRAM* p = board_program();
     uint32_t most = 0;
     unsigned i;
+    if (syms_done) {
+        return;
+    }
+    syms_done = 1;
     image_span(&image_lo, &image_hi);
     syms = state_syms(p, &nsyms);
     data_at = (uintptr_t)p->span.data;
@@ -414,6 +727,58 @@ static void syms_init(void) {
     if (name_words == NULL) {
         nsyms = 0;
     }
+}
+
+/* work.c's char_cache: which fighter sprite part each texture cell holds (4 bytes a cell, part number plus 1 in the
+   low half). The textures themselves live on the host and aren't saved, so after a load we keep the table as it
+   was. Restoring it would point cells at parts they no longer hold, and fast moves would draw with the wrong
+   sprites for a while */
+#define CELLS_ID 0x774C8620u
+static unsigned char *cells_at, *cells_now;
+static size_t cells_n;
+static unsigned long cells_stale, cells_loads;  /* cells a restored table would have got wrong */
+static int found = -1;                          /* -1: not looked for yet; else whether this session saves it */
+
+static void cells_keep(int back) {
+    size_t i;
+    if (found < 0) {
+        const STATE_SYM* c;
+        syms_init();
+        c = nsyms > 0 ? sym_find(syms, nsyms, CELLS_ID) : NULL;
+        found = c != NULL && (cells_now = malloc(c->size)) != NULL;
+        if (found) {
+            int i, in = nmin == 0 || min_live;     /* whole state, or the small state's ranges include it */
+            for (i = 0; i < nregions && in; i++) {  /* not where the undo log keeps it: a write there after its
+                                                       load throws the checksums out */
+                in = !(region[i].live && strcmp(region[i].name, "program bss") == 0);
+            }
+            cells_at = (unsigned char*)(c->bss ? bss_at : data_at) + c->off;
+            cells_n = c->size;
+            for (i = 0; i < nmin && !in; i++) {
+                in = min_r[i].p < (char*)cells_at + cells_n && min_r[i].p + min_r[i].n > (char*)cells_at;
+            }
+            found = in;
+            if (!found) {
+                free(cells_now);
+                cells_now = NULL;
+            }
+        }
+    }
+    if (!found) {
+        return;
+    }
+    if (!back) {
+        memcpy(cells_now, cells_at, cells_n);
+        return;
+    }
+    for (i = 0; i + 4 <= cells_n; i += 4) {
+        uint16_t was, now;
+        memcpy(&was, cells_at + i, 2);
+        memcpy(&now, cells_now + i, 2);
+        cells_stale += was != 0 && now != 0 && was != now;
+    }
+    cells_loads++;
+    memcpy(cells_at, cells_now, cells_n);
 }
 
 /* a word as every host has it: an address in the board's RAM as the SH-4's, one in the program's image marked, and
@@ -678,12 +1043,17 @@ static size_t piece_size(uint32_t k) {
     return size - at < NAME_PIECE ? size - at : NAME_PIECE;
 }
 
-/* less the matrix stack where it lies in it */
+/* minus the matrix stack's part of it, and minus the texture cell table, which each side keeps its own way
+   (cells_keep) */
 static uint32_t name_hash(uint32_t k, const void* m, size_t mn) {
     uintptr_t at = name_at(names.sym[k]) + names.at[k];
     size_t n = piece_size(k);
     uint32_t seed = syms[names.sym[k]].id + names.at[k];
-    const unsigned char* d = bytes_of(at, n);
+    const unsigned char* d;
+    if (syms[names.sym[k]].id == CELLS_ID) {
+        return seed;
+    }
+    d = bytes_of(at, n);
     if ((uintptr_t)m < at + n && (uintptr_t)m + mn > at) {
         size_t a = (uintptr_t)m > at ? (size_t)((uintptr_t)m - at) : 0;
         size_t b = (uintptr_t)m + mn < at + n ? (size_t)((uintptr_t)m + mn - at) : n;
@@ -975,6 +1345,13 @@ void state_close(void) {
     name_words = NULL;
     syms = NULL;
     nsyms = 0;
+    syms_done = 0;
+    free(cells_now);
+    cells_now = NULL;
+    found = -1;
+    free(min_r);            /* the next session reads the list again */
+    min_r = NULL;
+    nmin = min_ram = min_live = 0;
     nram_regions = nlive_prog = 0;
     pieces_ok = sums_done = 0;
     pieces_m = NULL;
@@ -1076,7 +1453,8 @@ static void sums_dump(unsigned frame, const void* m, size_t mn) {
     }
 }
 
-/* the pieces whose number is part of parts, hashed again */static void pieces_part(PIECES* p, unsigned part, unsigned parts, const void* m, size_t mn) {
+/* the pieces whose number is part of parts, hashed again */
+static void pieces_part(PIECES* p, unsigned part, unsigned parts, const void* m, size_t mn) {
     uint32_t k, i, n = 0;
     for (k = part; k < p->n; k += parts) {
         if (p->mark[k] != KEPT_NONE) {
@@ -1118,11 +1496,171 @@ uint32_t state_sum_rolling(unsigned frame, unsigned parts) {
 
 static void later_drop(void);
 
+static void min_compare(const STATE* s);
+
+/* The small state's checksum, the same on every host. It covers the port's regions the peers compare and each
+   checksummed range (hash_words makes pointers host-independent and drops trailing zero words, since padding before
+   the next variable differs by host). Main RAM isn't in it: in a fight only drawing writes there */
+static uint32_t min_hash(const STATE* s) {
+    /* CVS2_STATE_MIN_PARTS=file: log each range's hash for every frame from CVS2_STATE_MIN_PARTS_AT on (board frames,
+       not session frames), or every 500th frame, to compare hosts */
+    static FILE* parts;
+    static int parts_on = -1;
+    static unsigned parts_at;
+    const unsigned char* at = s->data;
+    uint32_t h = 0, x;
+    int i, log;
+    syms_init();
+    if (parts_on < 0) {
+        const char* e = getenv("CVS2_STATE_MIN_PARTS");
+        parts = e != NULL ? fopen(e, "w") : NULL;
+        parts_on = parts != NULL;
+        parts_at = getenv("CVS2_STATE_MIN_PARTS_AT") != NULL ? (unsigned)atoi(getenv("CVS2_STATE_MIN_PARTS_AT")) : 0;
+    }
+    log = parts_on && (parts_at > 0 ? s->frame >= parts_at : s->frame % 500 == 0);
+    for (i = 0; i < nregions; i++) {
+        if (kept(i) > 0 && peer_summed(region[i].name)) {
+            h = hash_canon(h, at, kept(i));
+            if (log) {
+                fprintf(parts, "%u r %s %08X\n", s->frame, region[i].name, (unsigned)hash_canon(0, at, kept(i)));
+            }
+        }
+        at += kept(i);
+    }
+    if (min_live && s->frame != host_frame()) {
+        /* the ranges are read in place, so only the frame just saved can be checksummed */
+        host_log("state: frame %u's checksum asked at frame %u", s->frame, host_frame());
+        abort();
+    }
+    for (i = 0; i < nmin; i++) {
+        if (min_r[i].sum) {
+            x = hash_words(min_r[i].seed, min_live ? (const unsigned char*)min_r[i].p : at, min_r[i].n);
+            h = (h ^ x) * FNV;
+            if (log) {
+                fprintf(parts, "%u s %08X %u %08X\n", s->frame, (unsigned)min_r[i].seed, (unsigned)min_r[i].n,
+                        (unsigned)x);
+            }
+        }
+        at += min_r[i].n;
+    }
+    return h;
+}
+
+/* state_checksum_later for the small state: each checked frame's checksum is made when it's saved, and the one
+   before it is returned */
+static uint32_t min_later(const STATE* s, unsigned frame, unsigned before) {
+    enum { KEEP = 8 };
+    static struct {
+        unsigned frame;
+        uint32_t sum;
+        int set;
+    } sums[KEEP];
+    uint32_t sum = 0;
+    int k, put = -1;
+    for (k = 0; k < KEEP; k++) {
+        if (sums[k].set && sums[k].frame == before) {
+            sum = sums[k].sum;
+        }
+        if (sums[k].set && sums[k].frame == frame) {
+            put = k;            /* saved again, after a load */
+        }
+    }
+    for (k = 0; k < KEEP && put < 0; k++) {
+        if (!sums[k].set) {
+            put = k;
+        }
+    }
+    if (put < 0) {
+        put = 0;
+        for (k = 1; k < KEEP; k++) {
+            put = sums[k].frame < sums[put].frame ? k : put;
+        }
+    }
+    min_compare(s);
+    sums[put].frame = frame;
+    sums[put].sum = min_hash(s);
+    sums[put].set = 1;
+    return sum;
+}
+
+/* CVS2_STATE_MIN_CHECK=1: keep each frame's ranges from its first save, and log any range that differs when the
+   same frame is saved again. This finds state the trace missed */
+static void min_compare(const STATE* s) {
+    enum { RING = 32 };
+    static struct {
+        unsigned frame;
+        unsigned char* data;
+    } ring[RING];
+    static int on = -1, logged;
+    int k = (int)(s->frame % RING), i;
+    const unsigned char* at = s->data;
+    for (i = 0; i < nregions; i++) {
+        at += kept(i);
+    }
+    if (on < 0) {
+        on = getenv("CVS2_STATE_MIN_CHECK") != NULL && !min_live;   /* needs the copied ranges */
+    }
+    if (!on) {
+        return;
+    }
+    if (ring[k].data == NULL) {
+        ring[k].data = malloc(fixed_bytes);
+        ring[k].frame = NOT_KEPT;
+        if (ring[k].data == NULL) {
+            return;
+        }
+    }
+    if (ring[k].frame != s->frame) {
+        memcpy(ring[k].data, s->data, fixed_bytes);
+        ring[k].frame = s->frame;
+        return;
+    }
+    {
+        /* the port's regions: log each once, at its first difference */
+        static unsigned char told[MAX_REGIONS];
+        size_t off = 0, j;
+        for (i = 0; i < nregions; i++) {
+            for (j = 0; j < kept(i) && !told[i]; j++) {
+                if (s->data[off + j] != ring[k].data[off + j]) {
+                    told[i] = 1;
+                    host_log("state: frame %u again differs in %s +%lu: %02X, first %02X", s->frame, region[i].name,
+                             (unsigned long)j, s->data[off + j], ring[k].data[off + j]);
+                }
+            }
+            off += kept(i);
+        }
+    }
+    for (i = 0; i < nmin && logged < 400; i++) {
+        size_t j, off = (size_t)(at - s->data);
+        for (j = 0; j < min_r[i].n && min_r[i].sum; j++) {
+            /* log each byte once, at its first difference */
+            static const char* seen[400];
+            const char* p = min_r[i].p + j;
+            int q;
+            if (at[j] == ring[k].data[off + j]) {
+                continue;
+            }
+            for (q = 0; q < logged && seen[q] != p; q++) {
+            }
+            if (q == logged && logged < 400) {
+                seen[logged++] = p;
+                host_log("state: frame %u again differs at %p (range %d +%lu): %02X, first %02X", s->frame, (void*)p,
+                         i, (unsigned long)j, at[j], ring[k].data[off + j]);
+            }
+        }
+        at += min_r[i].n;
+    }
+}
+
 uint32_t state_checksum(const STATE* s) {
     const void* m;
     size_t mn;
     uint32_t h;
     int seen, whole;
+    if (nmin > 0) {
+        min_compare(s);
+        return min_hash(s);
+    }
     sums_init();
     later_drop();
     sums_open(s->frame);
@@ -1409,6 +1947,9 @@ uint32_t state_checksum_later(const STATE* s, unsigned frame, unsigned before, u
     uint64_t t = now_ticks();
     uint32_t sum = 0;
     int k;
+    if (nmin > 0) {
+        return min_later(s, frame, before);
+    }
     sums_init();
     /* the one before, finished now if it isn't */
     while (later.on && later.frame == before && !later_step(by)) {
@@ -1818,6 +2359,10 @@ void state_test_after(HOST_INPUT* in) {
 /* the undo log's counts: a mark's and a load's time in it, its faults and its hot pages */
 void state_undo_report(void) {
     STATE_UNDO_STATS u;
+    if (cells_loads > 0) {
+        host_log("state: %lu loads kept the texture cells' table, %lu cells in all it would have got wrong",
+                 cells_loads, cells_stale);
+    }
     if (!undo) {
         return;
     }
