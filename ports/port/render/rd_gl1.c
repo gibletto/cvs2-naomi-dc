@@ -159,6 +159,8 @@ static uint32_t frame_no;
 static RD_FRAME* fr;                /* the frame drawn, its palette (rd_gl1_pal) and its fog */
 static const RD_FOG* frame_fog = &rd_fog;
 static int out_w = RD_WIDTH, out_h = RD_HEIGHT;
+static int crop;                    /* lines cut off the top and bottom */
+#define VIEW_H ((float)(RD_HEIGHT - 2 * crop))
 static GLuint fbo, fbo_tex, fbo_depth;  /* rd_gl1_offscreen's, drawn into in place of framebuffer 0 */
 static int fbo_w, fbo_h, fbo_had;
 static GLuint dummy_tex, fog_tex;
@@ -168,6 +170,10 @@ static void option(const char* words, const char* name, float* value) {
     if (at != NULL) {
         *value = (float)atof(at + strlen(name));
     }
+}
+
+void rd_gl1_crop(int lines) {
+    crop = lines < 0 ? 0 : lines > RD_HEIGHT / 4 ? RD_HEIGHT / 4 : lines;
 }
 
 void rd_gl1_size(int width, int height) {
@@ -1351,9 +1357,18 @@ static int above(uint32_t b, uint32_t c) {
     return b - (c + 1) <= 0x7F800000u - (c + 1);
 }
 
+/* all of it in the cropped lines */
+static int cropped(const RD_TRI* t) {
+    float lo = (float)crop - 1.0f, hi = (float)(RD_HEIGHT - crop) + 1.0f;
+    return (t->v[0].y < lo && t->v[1].y < lo && t->v[2].y < lo) || (t->v[0].y > hi && t->v[1].y > hi && t->v[2].y > hi);
+}
+
 static int unseen(const RD_TRI* t) {
     uint32_t x0 = zbits(t->v[0].x), x1, x2;
     uint32_t y0 = zbits(t->v[0].y), y1, y2;
+    if (crop != 0 && cropped(t)) {
+        return 1;
+    }
     if (!(below_m1(x0) | above(x0, 0x44204000u) | below_m1(y0) | above(y0, 0x43F08000u))) {
         return 0;       /* the first corner on the screen (most are) */
     }
@@ -1530,6 +1545,18 @@ static void draw_batches(int upto);
 
 /* order: a translucent triangle's corners in window space, x and y as they are, the window depth and 1/w for the
    driver's rhw (its order key); the depth and fog as put_tri makes them */
+/* window corners from the game's 640 x 480 to the window's size, less the cropped lines: the driver uses them as
+   they are, where the projection scales the other lists (a CRT's visible area opens a smaller window) */
+static void win_scale(GV* g) {
+    int k;
+    if (out_w != RD_WIDTH || out_h != RD_HEIGHT || crop != 0) {
+        for (k = 0; k < 3; k++) {
+            g[k].x *= (float)out_w / RD_WIDTH;
+            g[k].y = (g[k].y - (float)crop) * (float)out_h / VIEW_H;
+        }
+    }
+}
+
 static void win_tri(const RD_STATE* s, const RD_TRI* t, int flat, GV* g) {
     int k;
     if (flat) {
@@ -1608,6 +1635,7 @@ static void put_tri(int list, const RD_TRI* t, int check) {
     }
     if (ord_frame && list == RD_TRANS) {
         win_tri(s, t, flat, tri);
+        win_scale(tri);
     } else if (flat) {
         /* one 1/w: one depth and one fog coordinate */
         static uint32_t last_z = 0xFFFFFFFFu, last_frame;
@@ -2610,10 +2638,10 @@ static void projection(void) {
     float m[16];
     memset(m, 0, sizeof m);
     m[0] = 2.0f / RD_WIDTH;
-    m[5] = upward ? 2.0f / RD_HEIGHT : -2.0f / RD_HEIGHT;
+    m[5] = upward ? 2.0f / VIEW_H : -2.0f / VIEW_H;
     m[10] = 1.0f;
     m[12] = -1.0f;
-    m[13] = upward ? -1.0f : 1.0f;
+    m[13] = upward ? -1.0f - 2.0f * crop / VIEW_H : 1.0f + 2.0f * crop / VIEW_H;
     m[15] = 1.0f;
     glMatrixMode(GL_PROJECTION);
     glLoadMatrixf(m);
@@ -2976,15 +3004,20 @@ static void read_scaled(uint32_t* argb) {
 }
 
 void rd_gl1_read(uint32_t* argb) {
-    int y, x;
-    if (out_w < RD_WIDTH || out_h < RD_HEIGHT) {
+    int y, x, rows = RD_HEIGHT;
+    uint32_t* at = argb;
+    if (crop != 0 && out_w == RD_WIDTH && out_h == RD_HEIGHT - 2 * crop) {
+        /* cropped: the lines there are, black above and below */
+        memset(argb, 0, RD_WIDTH * RD_HEIGHT * sizeof *argb);
+        rows = out_h, at = argb + crop * RD_WIDTH;
+    } else if (out_w < RD_WIDTH || out_h < RD_HEIGHT) {
         memset(argb, 0, RD_WIDTH * RD_HEIGHT * sizeof *argb);
         return;
     }
     if (fbo != 0) {
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);
     }
-    if (out_w != RD_WIDTH || out_h != RD_HEIGHT) {
+    if (rows == RD_HEIGHT && (out_w != RD_WIDTH || out_h != RD_HEIGHT)) {
         read_scaled(argb);
         if (fbo != 0) {
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -2992,21 +3025,21 @@ void rd_gl1_read(uint32_t* argb) {
         return;
     }
     glPixelStorei(GL_PACK_ALIGNMENT, 4);
-    glReadPixels(0, 0, RD_WIDTH, RD_HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, argb);
+    glReadPixels(0, 0, RD_WIDTH, rows, GL_RGBA, GL_UNSIGNED_BYTE, at);
     if (fbo != 0) {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
-    for (y = 0; y < RD_HEIGHT / 2 && !upward; y++) {
-        uint32_t* a = &argb[y * RD_WIDTH];
-        uint32_t* b = &argb[(RD_HEIGHT - 1 - y) * RD_WIDTH];
+    for (y = 0; y < rows / 2 && !upward; y++) {
+        uint32_t* a = &at[y * RD_WIDTH];
+        uint32_t* b = &at[(rows - 1 - y) * RD_WIDTH];
         for (x = 0; x < RD_WIDTH; x++) {
             uint32_t t = a[x];
             a[x] = b[x];
             b[x] = t;
         }
     }
-    for (x = 0; x < RD_WIDTH * RD_HEIGHT; x++) {
-        argb[x] = argb_to_rgba(argb[x]);    /* the same swap back */
+    for (x = 0; x < RD_WIDTH * rows; x++) {
+        at[x] = argb_to_rgba(at[x]);    /* the same swap back */
     }
 }
 

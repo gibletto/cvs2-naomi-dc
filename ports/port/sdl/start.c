@@ -235,6 +235,9 @@ static const struct {
       "auto and off: the TV's refresh at the game's rate (MiSTer.ini's vsync_adjust=1 or 2 makes HDMI follow it)" },
     { "vsync", "auto", ON_MISTER, NEEDS_ANY,
       "auto or on: the game paced by the TV's refreshes; off: by its own clock" },
+    { "crop", "0", ON_MISTER, NEEDS_ANY,
+      "Lines cut off the top and the bottom (0 to 120), so HDMI shows the rest of the game bigger. Off on a CRT,\n"
+      "where it stretches the picture taller. Taken at the next start" },
     /* the PC's */
     { "scale", "integer", ON_PC, NEEDS_ANY,
       "Scaling: integer (the largest whole multiple of 640 by 480 that fits, so every pixel of the game's art is the\n"

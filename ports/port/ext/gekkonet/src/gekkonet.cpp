@@ -106,6 +106,11 @@ float gekko_frames_ahead(GekkoSession* session)
     return session->FramesAhead();
 }
 
+int gekko_newest_input(GekkoSession* session, int player)
+{
+    return session->NewestInput(player);
+}
+
 int gekko_spectator_buffered_frames(GekkoSession* session)
 {
     return session->SpectatorBufferedFrames();

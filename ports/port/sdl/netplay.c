@@ -123,6 +123,17 @@ int net_connect(SDL_Window* window, int back) {
     back_to_game = back;
     redraw = 1;
     front.catches_up = getenv("CVS2_NET_FIXED") == NULL || atoi(getenv("CVS2_NET_FIXED")) != 2;
+#ifdef CVS2_SDL3
+    {
+        const SDL_DisplayMode* m = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
+        front.screen_hz = m != NULL ? m->refresh_rate : 0;
+    }
+#else
+    {
+        SDL_DisplayMode m;
+        front.screen_hz = SDL_GetCurrentDisplayMode(SDL_GetWindowDisplayIndex(window), &m) == 0 ? m.refresh_rate : 0;
+    }
+#endif
     return net_start(&front);
 }
 

@@ -260,6 +260,16 @@ GekkoSessionEvent** Gekko::GameSession::Events(i32* count)
     return _msg.session_events.GetRecentEvents().data();
 }
 
+i32 Gekko::GameSession::NewestInput(i32 player)
+{
+    for (auto& remote : _msg.remotes) {
+        if (remote->handle == player) {
+            return _started ? _sync.GetLastReceivedFrom(player) : -1;
+        }
+    }
+    return -1;
+}
+
 f32 Gekko::GameSession::FramesAhead()
 {
     if (!_started) {

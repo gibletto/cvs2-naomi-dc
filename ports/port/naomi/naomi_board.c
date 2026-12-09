@@ -450,8 +450,9 @@ static __attribute__((noinline)) char* stack_low(void) {
    below the floor */
 #define WAIT_FLOOR (96 << 10)
 
-/* A routine that reads a local it never set gets whatever was on the stack. We clear the stack below the wait point
-   each frame so that read is the same every time a frame runs, including after a load. The first time we clear all
+/* A routine that reads a local it never set gets whatever was on the stack. Those known are set in the host's copy of
+   the routine (port/data/board_regs.tsv). For the rest, we clear the stack below the wait point each frame so that
+   the read is the same every time a frame runs on this host, including after a load. The first time we clear all
    of it down to the floor, then only as deep as frames go, with room to spare (a fight uses under 30 KB).
    CVS2_STATE_FILL=n fills with n instead, to find such reads. */
 #define CLEAR_BELOW (40 << 10)
@@ -531,6 +532,13 @@ void nlWaitVSync(void) {
 
 void board_state_on(void) {
     state_on = 1;
+}
+
+void board_clear(void) {
+    size_t n;
+    void* backup = host_board_backup(&n);
+    memset((void*)(uintptr_t)NAOMI_RAM_BASE, 0, host_ram_size);
+    memset(backup, 0, n);
 }
 
 int board_waited(void) {

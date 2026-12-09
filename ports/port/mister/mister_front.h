@@ -18,6 +18,8 @@ int mister_gl_init(void);                   /* 0 without the core's library or c
 void mister_gl_draw(void);                  /* the frame's lists, before rd_begin_frame */
 void mister_gl_swap(void);                  /* shown from the next vblank, waited for when vsynced */
 int mister_gl_vsynced(void);
+int mister_gl_crop(void);                   /* crop= as taken at the start, or -1 without the core */
+void mister_gl_show(const uint32_t* argb);   /* a whole RD_WIDTH x RD_HEIGHT picture, piped or not */
 void mister_gl_exit(void);
 #include "rd_gl1.h"
 /* piped (CVS2_PIPE): the frame handed to the drawing thread, rd_frame then the next's; the game's next frame from the
@@ -52,9 +54,24 @@ void mister_note(const char* text);
 /* netplay's state for the wrapper's Netplay page: MISTER_NET_*, the ping in ms (-1 unknown), this side's room code */
 enum { MISTER_NET_OFF, MISTER_NET_CONNECTING, MISTER_NET_PLAYING, MISTER_NET_OVER };
 #define MISTER_NET_OTHER 0x200   /* connecting: another version seen on this network */
+#define MISTER_NET_AUTO 0x400    /* playing: the delay is auto's */
 void mister_net_status(unsigned state, int ping, const char* code);
+/* the wrapper's OSD: Pause chosen there or on a pad's Pause button (1: an odd number of times since the last call);
+   the pause's state for it, MISTER_PAUSE_* */
+enum { MISTER_PAUSE_RUNNING, MISTER_PAUSE_PAUSED, MISTER_PAUSE_NET, MISTER_PAUSE_SCRIPT, MISTER_PAUSE_TEST };
+int mister_pause_asked(void);
+void mister_pause_state(unsigned state);
+/* and its settings page: a setting asked for (1: which, one of the arcade's or MISTER_SET_*, and its value), and the
+   settings as saved and whether they can change now, MISTER_SETS_* */
+enum { MISTER_SET_CROP = 13, MISTER_SET_DEFAULTS = 14, MISTER_SET_RESTART = 15 };
+enum { MISTER_SETS_SHOWN = 1, MISTER_SETS_NET = 2, MISTER_SETS_SCRIPT = 4, MISTER_SETS_TEST = 8, MISTER_SETS_WAITING = 16,
+       MISTER_SETS_DC = 32 };
+int mister_setting_asked(int* which, int* value);
+void mister_settings_state(unsigned state, const int8_t* values, int count);
 /* the exit status of a run that was netplay's: the wrapper starts the game again as it was */
 #define MISTER_NET_EXIT 20
+/* and of one that asked for a fresh start (a new crop takes one): the wrapper starts the game again */
+#define MISTER_RESTART_EXIT 21
 /* SIGTERM or SIGINT came: the run ends */
 int mister_stopping(void);
 /* netplay (mister_net.c): the other side found and the settings agreed, or 0 */

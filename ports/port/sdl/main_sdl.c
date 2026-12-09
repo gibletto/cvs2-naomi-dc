@@ -75,10 +75,11 @@ static int switch_req;      /* F9 */
 static int coin_req;
 static int test_run;        /* CVS2_FRAMES: the press list is the only input */
 static int test_req;        /* CVS2_PRESS's test: the test button pressed this frame */
+static int pause_req;       /* CVS2_PRESS's pause: a test's own, the pause kept CVS2_PAUSE_TURNS (60) turns */
 static int console_read = 1;    /* stderr outlives the game: a file, a pipe or the terminal it was started from */
 
-/* CVS2_PRESS=n:key,...: player 1 holds the key for 5 frames from frame n (p2key: player 2); coin, test and switch
-   happen at n */
+/* CVS2_PRESS=n:key,...: player 1 holds the key for 5 frames from frame n (p2key: player 2); coin, test, switch and
+   pause happen at n */
 static uint32_t pressed(int side) {
     static const struct {
         const char* name;
@@ -88,31 +89,39 @@ static uint32_t pressed(int side) {
         { "b1", JVS_B1 }, { "b2", JVS_B2 }, { "b3", JVS_B3 }, { "b4", JVS_B4 }, { "b5", JVS_B5 }, { "b6", JVS_B6 },
         { "service", JVS_SERVICE },
     };
+    static unsigned pause_at = ~0u;     /* a turn waiting for the other side reads the list again */
     const char* p = getenv("CVS2_PRESS");
     uint32_t bits = 0;
     while (p != NULL && *p != 0) {
-        char name[16];
+        char entry[32], name[16];
         unsigned at;
-        size_t i;
-        if (sscanf(p, "%u:%15[a-z0-9]", &at, name) == 2 && presented == at && strcmp(name, "switch") == 0) {
-            switch_req = 1;
-        }
-        if (sscanf(p, "%u:%15[a-z0-9]", &at, name) == 2 && presented == at && strcmp(name, "coin") == 0) {
-            coin_req = 1;
-        }
-        if (side == 0 && sscanf(p, "%u:%15[a-z0-9]", &at, name) == 2 && presented == at && strcmp(name, "test") == 0) {
-            test_req = 1;
-        }
-        if (sscanf(p, "%u:%15[a-z0-9]", &at, name) == 2 && presented >= at && presented < at + 5) {
-            const char* key = side == 0 ? name : name[0] == 'p' && name[1] == '2' ? name + 2 : "";
-            for (i = 0; i < sizeof keys / sizeof keys[0]; i++) {
-                if (strcmp(key, keys[i].name) == 0) {
-                    bits |= keys[i].bit;
+        size_t i, n = strcspn(p, ",");
+        /* an entry at a time: glibc's sscanf measures the whole string it's given, each call */
+        snprintf(entry, sizeof entry, "%.*s", (int)(n < sizeof entry ? n : sizeof entry - 1), p);
+        if (sscanf(entry, "%u:%15[a-z0-9]", &at, name) == 2) {
+            if (presented == at && strcmp(name, "switch") == 0) {
+                switch_req = 1;
+            }
+            if (presented == at && strcmp(name, "coin") == 0) {
+                coin_req = 1;
+            }
+            if (side == 0 && presented == at && strcmp(name, "test") == 0) {
+                test_req = 1;
+            }
+            if (side == 0 && presented == at && strcmp(name, "pause") == 0 && pause_at != at) {
+                pause_req = 1;
+                pause_at = at;
+            }
+            if (presented >= at && presented < at + 5) {
+                const char* key = side == 0 ? name : name[0] == 'p' && name[1] == '2' ? name + 2 : "";
+                for (i = 0; i < sizeof keys / sizeof keys[0]; i++) {
+                    if (strcmp(key, keys[i].name) == 0) {
+                        bits |= keys[i].bit;
+                    }
                 }
             }
         }
-        p = strchr(p, ',');
-        p = p != NULL ? p + 1 : NULL;
+        p = p[n] == ',' ? p + n + 1 : NULL;
     }
     return bits;
 }
@@ -123,6 +132,47 @@ static int input_kept;     /* a held frame's script input, for the frame after i
    longer than a press, and the test program takes a press as its own */
 static int test_release;
 static int netting(void);   /* a netplay session on */
+
+/* P (when no control has it) or Pause: the game stops on its frame, PAUSED on it, its sound held. No game frame runs
+   until it ends. Not in netplay, or while a replay plays */
+static int paused, pause_turns;
+
+static void pause_ask(void) {
+    if (netting()) {
+        host_log("pause: not now: netplay");
+        return;
+    }
+    if (hunting) {
+        host_log("pause: not now: a replay plays");
+        return;
+    }
+    paused = !paused;
+    pause_turns = 0;
+    host_log(paused ? "pause: at frame %u" : "pause: on again at frame %u", presented);
+}
+
+static int pause_key(const SDL_Event* e) {
+    int pl, a, k;
+    if (e->type != SDL_EVENT_KEY_DOWN || e->key.repeat) {
+        return 0;
+    }
+    if (key_scancode(e) == SDL_SCANCODE_PAUSE) {
+        return 1;
+    }
+    if (key_scancode(e) != SDL_SCANCODE_P) {
+        return 0;
+    }
+    for (pl = 0; pl < 2; pl++) {
+        for (a = 0; a < ACTIONS; a++) {
+            for (k = 0; k < MAX_BINDINGS && bindings[pl][a][k].type != BIND_NONE; k++) {
+                if (bindings[pl][a][k].type == BIND_KEY && bindings[pl][a][k].code == SDL_SCANCODE_P) {
+                    return 0;
+                }
+            }
+        }
+    }
+    return 1;
+}
 
 static void read_input(void) {
     if (hunting) {
@@ -1407,6 +1457,15 @@ static void present_menu(void) {
     show(screen);
 }
 
+static void present_paused(void) {
+    static uint32_t shown[RD_WIDTH * RD_HEIGHT];
+    read_frame();
+    memcpy(shown, frame, sizeof shown);
+    menu_paused(shown, RD_WIDTH, RD_HEIGHT);
+    SDL_UpdateTexture(screen, NULL, shown, RD_WIDTH * 4);
+    show(screen);
+}
+
 /* ---- the player's own screens: which game to play, what data is missing, and why the game stops. They are drawn
    in the window and work with a controller, the keyboard or the mouse, never a system dialog, which Steam's Game Mode
    gives no controller. CvS2's yellow diamonds behind them (front_ground.c), its logo, and its font when it can be
@@ -1902,10 +1961,24 @@ int main(int argc, char** argv) {
             if (e.type == SDL_EVENT_KEY_DOWN && key_sym(&e) == SDLK_F9 && !e.key.repeat && !netting()) {
                 switch_req = 1;
             }
+            if (!menu_active() && pause_key(&e)) {
+                pause_ask();
+            }
         }
-        sdl_audio_turn(menu_active());
+        if (pause_req) {
+            pause_req = 0;
+            pause_ask();
+        }
+        if (paused && test_run && ++pause_turns > (getenv("CVS2_PAUSE_TURNS") ? atoi(getenv("CVS2_PAUSE_TURNS")) : 60)) {
+            pause_ask();
+        }
+        sdl_audio_turn(menu_active() || paused);
         if (menu_active()) {
             present_menu();
+            continue;
+        }
+        if (paused) {
+            present_paused();
             continue;
         }
         if (!input_kept) {
@@ -1940,7 +2013,7 @@ int main(int argc, char** argv) {
                 pace();     /* a frame left out, as a front at a fixed rate does */
                 input_kept = hunting;   /* a script's input is a frame's: this one's for the next frame run */
                 if (!hunting) {
-                    net_keep_coin(&input);
+                    net_keep_presses(&input);
                 }
                 continue;
             }

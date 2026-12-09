@@ -42,6 +42,7 @@ int state_stops(void);                  /* the frame just run is one no load may
 
 /* the game's stack where it waits for the vertical blank (naomi_board.c) */
 void board_state_on(void);              /* before the game starts: it then waits where a load can put it back */
+void board_clear(void);                 /* main RAM and the board's backup cleared, as a new program finds them */
 int board_waited(void);                 /* the game has waited where a load can put it back */
 size_t board_stack_used(void);
 size_t board_stack_save(void* to);
@@ -124,9 +125,12 @@ void state_close(void);                 /* a delay-based session over: its sums 
                                            starts again (on either program); an undo log stays for the run */
 STATE* state_new(void);
 void state_save(STATE* s);
-void state_load(const STATE* s);
+int state_load(const STATE* s);         /* 0, nothing changed, when it holds no sane state or the undo log no
+                                           longer goes back so far */
 void state_unsaved(STATE* s);           /* marks one as holding no state, which state_kept then says */
 int state_kept(const STATE* s);
+void state_tag(STATE* s, int tag);      /* the caller's own number for it (netplay's frame); -1 when made */
+int state_tag_of(const STATE* s);
 size_t state_size(const STATE* s);
 size_t state_most(void);                /* the bytes a STATE may take */
 uint32_t state_checksum(const STATE* s);        /* right after its save */

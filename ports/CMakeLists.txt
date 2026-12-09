@@ -164,6 +164,12 @@ if(CVS2_CHECK)
     list(APPEND GAME_OPTIONS -fsanitize=float-cast-overflow,shift-exponent,bounds,integer-divide-by-zero
          -fsanitize-recover=all)
 endif()
+# a gap after each of the game's tables and a check at each read, logged to tables.log (port/naomi/host_tables.c)
+option(CVS2_CHECK_TABLES "the game's C with a gap after each table, to find reads past one" OFF)
+if(CVS2_CHECK_TABLES)
+    list(APPEND GAME_OPTIONS -g -fsanitize=kernel-address --param=asan-instrumentation-with-call-threshold=0
+         --param=asan-globals=1 --param=asan-stack=0 --param=asan-kernel-mem-intrinsic-prefix=1)
+endif()
 # every read and write the game makes, traced for finding rollback's smallest state (port/sys/mem_trace.c): a slow
 # build for tests. The thread sanitizer's calls, which come for every access, globals too; library copies go through
 # the link's wraps
@@ -268,6 +274,7 @@ set(NAOMI_SOURCES
     ${PORT}/naomi/naomi_gd.c
     ${PORT}/naomi/naomi_zip.c
     ${PORT}/naomi/nl_am.c
+    ${PORT}/naomi/test_settings.c
     ${PORT}/nl/nl_xmtr.c
     ${PORT}/nl/nl_tex.c
     ${PORT}/nl/nl_lz.c
@@ -294,6 +301,9 @@ if(PSP)
 endif()
 if(CVS2_CHECK)
     list(APPEND NAOMI_SOURCES ${PORT}/naomi/host_check.c)
+endif()
+if(CVS2_CHECK_TABLES)
+    list(APPEND NAOMI_SOURCES ${PORT}/naomi/host_tables.c)
 endif()
 # the test build runs on a New 3DS at an Old 3DS's speed, with its memory
 option(OLD_3DS_TEST "3DS: make the Old 3DS test build" OFF)
@@ -457,7 +467,7 @@ endif()
 add_library(cvs2_port OBJECT ${NAOMI_SOURCES} ${HOST_SOURCES})
 target_include_directories(cvs2_port PRIVATE ${PORT}/include ${PORT}/sys ${PORT}/render ${PORT}/nl ${PORT}/snd)
 # the library routines take the game's own types from its headers
-set_source_files_properties(${PORT}/naomi/nl_am.c ${PORT}/naomi/maple.c PROPERTIES INCLUDE_DIRECTORIES ${GAME}/include)
+set_source_files_properties(${PORT}/naomi/nl_am.c ${PORT}/naomi/maple.c ${PORT}/naomi/test_settings.c PROPERTIES INCLUDE_DIRECTORIES ${GAME}/include)
 target_compile_options(cvs2_port PRIVATE -O2 -std=gnu17 -fwrapv -fno-strict-aliasing -fsigned-char -Wall ${HOST_ABI} ${HOST_FLOAT}
                        ${MTRACE_PORT})
 if(PSP)
@@ -541,7 +551,8 @@ function(cvs2_program NAME)
     # the reads past a table that need the board's word after it (port/data/board_reads.tsv), the floats made int
     # that can be past an int's range, as the SH-4 makes them (port/data/sh_int.tsv), and what SHC takes and gcc
     # does not (port/data/gcc.tsv), and the locals the C leaves unset on a way through, given what the board's
-    # register holds there (port/data/board_regs.tsv)
+    # register or stack holds there, or 0 where that is an address (port/data/board_regs.tsv), so that every host
+    # and both sides of a netplay session read the same
     set(EDITS ${PORT}/data/arg_order.tsv ${PORT}/data/board_reads.tsv ${PORT}/data/sh_int.tsv ${PORT}/data/gcc.tsv
         ${PORT}/data/board_regs.tsv)
     if(NINTENDO_3DS OR CMAKE_SYSTEM_PROCESSOR MATCHES "^arm")
@@ -751,10 +762,10 @@ add_custom_target(cvs2_game_id DEPENDS ${GEN}/game_id.h)
 # cache_inv; the Dreamcast controllers and memory cards the game's VMS setting asks for are none (maple.c). With
 # CVS2_US the US disc's game too, the same modules with TARGET_US (and so CVS2_REV2, not TARGET_DC): both discs' test
 # program is the same, and goes back to the game that started it (naomi_game). The PSP has the Dreamcast's alone.
-# the fight's state for the OSC output, from each game program
+# the fight's state for the OSC output and netplay's auto delay (its round set-ups), from each game program
 set(FIGHT_LOCAL)
 set(FIGHT)
-if(CVS2_OSC)
+if(CVS2_OSC OR CVS2_NETPLAY)
     set(FIGHT_LOCAL ${PORT}/game/fight.c)
     set(FIGHT FIGHT host_fight)
 endif()
@@ -845,6 +856,19 @@ if(CVS2_NETPLAY AND NOT PSP)
             target_link_libraries(cvs2-relay PRIVATE ws2_32)
         endif()
     endif()
+    # port/net/test_net_delay.c, built when asked: two sessions on a made-up clock, so GekkoNet again, on that clock
+    add_library(test_net_gekkonet STATIC EXCLUDE_FROM_ALL ${GEKKO_SOURCES})
+    target_compile_features(test_net_gekkonet PRIVATE cxx_std_20)
+    target_include_directories(test_net_gekkonet PUBLIC ${GEKKO}/include
+                               PRIVATE ${GEKKO}/include/private ${GEKKO}/thirdparty)
+    target_compile_definitions(test_net_gekkonet PUBLIC GEKKONET_STATIC GEKKONET_NO_ASIO PRIVATE NDEBUG)
+    target_compile_options(test_net_gekkonet PRIVATE -O2 -w -include ${PORT}/net/test_net_clock.h)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 11)
+        target_compile_options(test_net_gekkonet PRIVATE -include ${PORT}/net/bit_cast.h)
+    endif()
+    add_executable(test_net_delay EXCLUDE_FROM_ALL ${PORT}/net/test_net_delay.c)
+    target_compile_options(test_net_delay PRIVATE -O2 -Wall)
+    target_link_libraries(test_net_delay PRIVATE test_net_gekkonet $<$<NOT:$<BOOL:${WIN32}>>:m>)
 else()
     set(CVS2_NETPLAY OFF)
 endif()

@@ -265,25 +265,25 @@ static int type_target(char* out, size_t n) {
     const char* last = config_get("net_last");
     char text[64];
     size_t i, k = 0;
+    SwkbdButton b = SWKBD_BUTTON_RIGHT;
+    ctr_render_hold(1);
     if (given != NULL) {
         snprintf(text, sizeof text, "%s", given);
         host_log("netmenu: the keyboard gives %s (CVS2_NET_TEXT)", text);
     } else {
         SwkbdState kb;
-        SwkbdButton b;
         swkbdInit(&kb, SWKBD_TYPE_QWERTY, 2, 40);
         swkbdSetHintText(&kb, "The host's code, or IP:PORT");
         swkbdSetInitialText(&kb, last != NULL ? last : "");
         swkbdSetValidation(&kb, SWKBD_NOTEMPTY_NOTBLANK, 0, 0);
         swkbdSetButton(&kb, SWKBD_BUTTON_LEFT, "Cancel", false);
         swkbdSetButton(&kb, SWKBD_BUTTON_RIGHT, "Join", true);
-        ctr_render_hold(1);
         b = swkbdInputText(&kb, text, sizeof text);
-        ctr_render_hold(0);
-        ctr_bottom_lost = 1;
-        if (b != SWKBD_BUTTON_RIGHT) {
-            return 0;
-        }
+    }
+    ctr_render_hold(0);
+    ctr_bottom_lost = 1;
+    if (b != SWKBD_BUTTON_RIGHT) {
+        return 0;
     }
     /* as a code is written: no spaces, capitals */
     for (i = 0; text[i] != 0 && k + 1 < n; i++) {

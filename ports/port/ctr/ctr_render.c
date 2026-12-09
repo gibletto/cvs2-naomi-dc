@@ -226,6 +226,7 @@ static int draw_hot;                /* CVS2_DRAW_HOT=1, with CVS2_GROUP_PREP: wh
                                        with the group's prep */
 static inline int corner_wanted(const BATCH* b);
 static void prep_groups(void);
+static void pipe_wait(void);
 
 /* group prep's routines together from a 4 KB boundary: their lines in the same cache sets whatever else moves */
 #define PREP_HOT __attribute__((section(".text.prephot"), no_reorder))
@@ -4941,6 +4942,70 @@ static void watch_hung(const char* why, int cpu_too) {
 /* CVS2_WATCH_TEST=frame: the report and the exit at that frame, to try them */
 static unsigned long watch_test;
 
+/* The top screen through the HOME Menu, an applet or sleep: its picture is kept as the program leaves, and put back
+   and shown when a front-end screen holds the game at its return, where no frame would be drawn to show it */
+static u8* top_fb[2];               /* the top screen's two framebuffers, as frames find them */
+static u8* top_kept;
+static u32 top_bytes;
+static volatile int top_lost;
+
+static u8* top_back(u32* bytes) {
+    u16 w, h;
+    u8* fb = gfxGetFramebuffer(GFX_TOP, GFX_LEFT, &w, &h);
+    *bytes = (u32)w * h * gspGetBytesPerPixel(gfxGetScreenFormat(GFX_TOP));
+    return fb;
+}
+
+static void top_seen(void) {
+    u8* fb = gfxGetFramebuffer(GFX_TOP, GFX_LEFT, NULL, NULL);
+    if (fb != top_fb[0] && fb != top_fb[1]) {
+        top_fb[1] = top_fb[0];
+        top_fb[0] = fb;
+    }
+}
+
+static void top_keep(void) {
+    u32 bytes;
+    const u8* shown = top_back(&bytes) == top_fb[0] ? top_fb[1] : top_fb[0];
+    if (shown == NULL) {
+        return;
+    }
+    if (top_kept == NULL || bytes != top_bytes) {
+        free(top_kept);
+        top_kept = malloc(bytes);
+        top_bytes = bytes;
+    }
+    if (top_kept != NULL) {
+        memcpy(top_kept, shown, bytes);
+    }
+}
+
+static void top_drop(void) {
+    free(top_kept);
+    top_kept = NULL;
+    top_lost = 0;
+}
+
+static void top_show(void) {
+    if (top_kept != NULL) {
+        u32 bytes;
+        u8* back;
+        if (pipe_on) {
+            pipe_wait();
+        }
+        if (c3d_queue != NULL) {
+            gxCmdQueueWait(c3d_queue, -1);
+        }
+        back = top_back(&bytes);
+        if (bytes == top_bytes) {
+            memcpy(back, top_kept, bytes);
+            flush_one(back, bytes);
+            gfxScreenSwapBuffers(GFX_TOP, false);
+        }
+    }
+    top_drop();
+}
+
 /* in the HOME Menu or asleep: no frames, and not a stop */
 static volatile int away_home, away_sleep;
 static volatile u32 away_beat;      /* watch_beat when the program was last away */
@@ -4964,10 +5029,13 @@ static void away_event(APT_HookType type, void* param) {
         } else {
             away_sleep = 1;
         }
+        top_keep();
     } else if (type == APTHOOK_ONRESTORE) {
         away_home = 0;
+        top_lost = 1;
     } else if (type == APTHOOK_ONWAKEUP) {
         away_sleep = 0;
+        top_lost = 1;
     } else if (type == APTHOOK_ONEXIT) {
         ctr_ending = 1;
     }
@@ -4998,6 +5066,9 @@ static void watched_begin(void) {
 /* a screen of the front end holds the game: not a stop */
 void ctr_render_alive(void) {
     watch_beat++;
+    if (top_lost) {
+        top_show();
+    }
 }
 
 static volatile int watch_held;     /* a test's checks or shots under way, the last named in watch_phase */
@@ -5019,6 +5090,11 @@ static volatile int screen_held;
 void ctr_render_hold(int on) {
     screen_held = on;
     watch_beat++;
+    if (on) {
+        top_keep();
+    } else {
+        top_show();
+    }
 }
 
 /* any other stop: no frame drawn for 10 s (60 s in a test's held step), not counting time away or a held screen;
@@ -8039,6 +8115,7 @@ static void render(void) {
     uint64_t t0 = svcGetSystemTick(), t1, tv, t2, t3, t4, t5, vbl = 0, lists = 0;
     int waited = 0;
     watch_phase = "building the lists";
+    top_seen();
     if (early_sweep && early != ((ctr_presented / 600) % 2 == 0)) {
         early = !early;
         host_log("lists: %s from frame %u (CVS2_EARLY_SWEEP)", early ? "built early" : "built after the wait", ctr_presented + 1);
@@ -8760,6 +8837,7 @@ const char* ctr_render_mode(void) {
 
 void ctr_render_frame(void) {
     RD_FRAME* next;
+    top_drop();
     if (lists1) {
         lists1_frame();
         return;
@@ -8826,7 +8904,8 @@ int ctr_render_read(uint32_t* frame, int screen) {
 
 /* host_restart: before (0), the frame in flight drawn and the GPU done with it, the textures and meshes made for the
    program going dropped (their keys and ids are in its memory), and the render layer's settings taken; after (1),
-   those given back */
+   those given back, with what this file set there itself (the flat groups taken here, the columns snapped when
+   stretched) */
 void ctr_render_restart(int after) {
     static struct {
         int tl, kinds, max, trans, two_pass, alpha_pass, nearclip, seen, group_info;
@@ -8851,6 +8930,8 @@ void ctr_render_restart(int after) {
         rd_gpu_tl_alpha_passed = k.alpha_passed;
         rd_gpu_tl_near_left = k.near_left;
         rd_palette_serial = k.palette_serial + 1;   /* each frame's palette copied again */
+        rd_gpu_take = tl_flat_here ? take_group : NULL;
+        rd_snap_x = stretch_now;
         return;
     }
     if (lists1 && lists1_have) {

@@ -29,6 +29,8 @@
 #include "frame_log.h"
 #include "snd_drv.h"
 #include "../sdl/hunt.h"
+#include "../sdl/menu_font.h"
+#include "test_settings.h"
 #ifdef CVS2_OSC
 #include "../sdl/osc.h"
 #endif
@@ -44,6 +46,7 @@ static HOST_INPUT input;
 static unsigned presented;
 static int test_run;
 static int coin_req, test_req;
+static int pause_pressed;     /* CVS2_PRESS's pause: a test's own */
 /* CVS2_HUNT: both players' input from a script (port/sdl/hunt.c): a test run's, or a replay the wrapper starts,
    played as the game is (paced, with sound) */
 static int hunting, hunt_done;
@@ -96,6 +99,8 @@ static void read_presses(void) {
                 side = -1;
             } else if (strcmp(name, "test") == 0) {
                 side = -2;
+            } else if (strcmp(name, "pause") == 0) {
+                side = -3;
             }
             if (npresses == room) {
                 void* q = realloc(presses, (size_t)(room = room * 2 + 64) * sizeof *presses);
@@ -124,6 +129,9 @@ static uint32_t pressed(int side) {
         }
         if (side == 0 && presses[i].side == -2 && presented == presses[i].at) {
             test_req = 1;
+        }
+        if (side == 0 && presses[i].side == -3 && presented == presses[i].at) {
+            pause_pressed = 1;
         }
         if (presses[i].side == side && presented >= presses[i].at && presented < presses[i].at + 5) {
             bits |= presses[i].bit;
@@ -173,6 +181,119 @@ static void read_input(void) {
 }
 
 static uint32_t frame[RD_WIDTH * RD_HEIGHT];
+
+/* The port's pause, from the OSD or a pad's Pause button: the frame it stops on stays shown with PAUSED on it, and no
+   game frame runs and no sound is made until it ends. Not in netplay, while a replay or a test plays, or in the test
+   program. */
+static int paused, pause_grab;
+static uint32_t frozen[RD_WIDTH * RD_HEIGHT];
+
+static unsigned pause_not_now(void) {
+#ifdef CVS2_NETPLAY
+    if (net_on()) {
+        return MISTER_PAUSE_NET;
+    }
+#endif
+    if (hunting || test_run) {
+        return MISTER_PAUSE_SCRIPT;
+    }
+    return naomi_program() != NULL && naomi_program()->test ? MISTER_PAUSE_TEST : 0;
+}
+
+/* each turn of the loop: an ask taken (the pause begins at the next frame, keeping the picture already shown), the
+   state told */
+static void pause_poll(void) {
+    static const char* const why[] = { "", "", "netplay", "a replay or a test plays", "the test program is on" };
+    static int turns;
+    unsigned no = pause_not_now();
+    if (pause_pressed && test_run && no == MISTER_PAUSE_SCRIPT) {
+        no = 0;     /* the test's own */
+    }
+    if (paused && test_run && ++turns > (getenv("CVS2_PAUSE_TURNS") ? atoi(getenv("CVS2_PAUSE_TURNS")) : 60)) {
+        pause_pressed = 1;
+        no = 0;
+    }
+    if (mister_pause_asked() || pause_pressed) {
+        pause_pressed = 0;
+        turns = 0;
+        if (no != 0) {
+            host_log("pause: not now: %s", why[no]);
+        } else if (paused) {
+            paused = 0;
+            host_log("pause: on again at frame %u", host_frame());
+        } else {
+            pause_grab = !pause_grab;
+        }
+    }
+    mister_pause_state(no != 0 ? no : paused || pause_grab ? MISTER_PAUSE_PAUSED : MISTER_PAUSE_RUNNING);
+}
+
+/* a paused turn: the pads still read (the quit, the Pause button), the frame shown again */
+static void pause_frame(void) {
+    static uint32_t shown[RD_WIDTH * RD_HEIGHT];
+    HOST_INPUT in;
+    memset(&in, 0, sizeof in);
+    mister_input_read(&in);
+    memcpy(shown, frozen, sizeof shown);
+    menu_paused(shown, RD_WIDTH, RD_HEIGHT);
+    mister_gl_show(shown);
+    pace();
+}
+
+/* The OSD's settings page: the arcade's settings as saved, set one at a time as the test menu saves them, crop=
+   from cvs2.cfg, and a restart to take them. The settings and the restart are off in netplay, while a replay or a
+   test plays, or in the test program; crop can change any time, since it only changes how the game is shown. */
+static int restart_req, restart_fresh;
+
+/* crop= as cvs2.cfg has it now */
+static int crop_saved(void) {
+    const char* v = config_get("crop");
+    int crop = v != NULL ? atoi(v) : 0;
+    return crop < 0 ? 0 : crop > RD_HEIGHT / 4 ? RD_HEIGHT / 4 : crop;
+}
+
+static void settings_poll(void) {
+    static unsigned turn;
+    int8_t values[16] = { 0 };
+    unsigned state = 0;
+    int which, value, i, asked = mister_setting_asked(&which, &value);
+    int dc = strstr(game_title(), "Dreamcast") != NULL, arcade = !dc && host_user_eeprom() != NULL;
+    int crop = mister_gl_crop();
+#ifdef CVS2_NETPLAY
+    state |= net_on() ? MISTER_SETS_NET : 0;
+#endif
+    state |= hunting || test_run ? MISTER_SETS_SCRIPT : 0;
+    state |= naomi_program() != NULL && naomi_program()->test ? MISTER_SETS_TEST : 0;
+    if (asked && which == MISTER_SET_CROP && crop >= 0) {
+        char text[8];
+        snprintf(text, sizeof text, "%d", value < 0 ? 0 : value > RD_HEIGHT / 4 ? RD_HEIGHT / 4 : value);
+        config_set("crop", text);
+        host_log("settings: crop set to %s, taken at the next start", text);
+    } else if (asked && state != 0) {
+        host_log("settings: not now");
+    } else if (asked && which == MISTER_SET_RESTART) {
+        /* a new crop needs the screen set up again, so the program starts again; otherwise only the game does */
+        restart_req = 1;
+        restart_fresh = dc || (crop >= 0 && crop_saved() != crop);
+    } else if (asked && arcade) {
+        host_log("settings: %d set to %d: %s", which, value,
+                 (which == MISTER_SET_DEFAULTS ? test_setting_defaults() : test_setting_set(which, value)) ? "saved"
+                                                                                                              : "refused");
+    }
+    if (!asked && turn++ % 16 != 0) {
+        return;
+    }
+    if (arcade) {
+        for (i = 0; i < TS_COUNT; i++) {
+            values[i] = (int8_t)test_setting(i);
+        }
+        state |= MISTER_SETS_SHOWN | (test_settings_waiting() ? MISTER_SETS_WAITING : 0);
+    }
+    state |= dc ? MISTER_SETS_DC : 0;
+    values[MISTER_SET_CROP] = (int8_t)(crop >= 0 ? crop_saved() : -1);
+    state |= crop >= 0 && crop_saved() != crop ? MISTER_SETS_WAITING : 0;
+    mister_settings_state(state, values, (int)sizeof values);
+}
 
 static void put32(unsigned char* p, uint32_t v) {
     p[0] = v & 0xFF, p[1] = v >> 8 & 0xFF, p[2] = v >> 16 & 0xFF, p[3] = v >> 24;
@@ -947,6 +1068,23 @@ void host_present(void) {
     }
 #endif
     state_log();
+    if (pause_grab && !mister_gl_piped()) {
+        /* the pause starts on the frame the player sees now: read back from the core, which gives the frame shown
+           before the one just handed to it. That new frame is never shown, so the picture doesn't step on */
+        mister_gl_draw();
+        rd_gl1_read(frozen);
+        rd_begin_frame();
+        pause_grab = 0;
+        paused = 1;
+        host_log("pause: at frame %u", host_frame());
+        return;
+    }
+    if (pause_grab) {
+        rd_end_frame(frozen, RD_WIDTH);
+        pause_grab = 0;
+        paused = 1;
+        host_log("pause: at frame %u", host_frame());
+    }
     mister_prof_phase = 1;
     if (mister_gl_piped()) {
         present_piped(start);
@@ -1198,6 +1336,34 @@ int main(int argc, char** argv) {
         uint64_t start, presenting, sounded, cpu, cpu_presenting;
         uint32_t waited;
         long major, minor, major_end, minor_end;
+        pause_poll();
+        settings_poll();
+        if (restart_req && restart_fresh) {
+            host_log("settings: the program starts again");
+            break;
+        }
+        if (restart_req) {
+            restart_req = paused = pause_grab = 0;
+            host_log("settings: the game started again");
+            mister_audio_idle();
+            mister_save_flush();
+            host_restart();
+            if (!start_game()) {
+                return pick_why() != PICK_QUIT ? 10 + pick_why() : 1;
+            }
+            test_settings_started();
+            rd_begin_frame();
+            frame_start = 0;
+        }
+        if (paused) {
+            pause_frame();
+            if (mister_input_quit() || stop_req) {
+                break;
+            }
+            frame_start = 0;
+            gap.at = 0;
+            continue;
+        }
         waited = mister_audio_wait_us;
         faults(&major, &minor);
         draw_major = 0;
@@ -1222,7 +1388,7 @@ int main(int argc, char** argv) {
                 net_hold();
                 input_kept = hunting;   /* a script's input is a frame's: this one's for the next frame run */
                 if (!hunting) {
-                    net_keep_coin(&input);
+                    net_keep_presses(&input);
                 }
                 continue;
             }
@@ -1276,6 +1442,7 @@ int main(int argc, char** argv) {
            started */
         if (naomi_jump() != NULL) {
             const HOST_PROGRAM* next = naomi_jump();
+            test_settings_started();    /* the test menu may have saved others */
             host_log("frame %u: %s", presented, next->test ? "the test program" : "the game again");
             mister_audio_idle();
             mister_save_flush();
@@ -1334,6 +1501,9 @@ int main(int argc, char** argv) {
     mister_gl_exit();
     if (stat_every != 0) {
         host_stub_report();
+    }
+    if (restart_req && restart_fresh) {
+        return MISTER_RESTART_EXIT;
     }
 #ifdef CVS2_NETPLAY
     if (net_play()) {

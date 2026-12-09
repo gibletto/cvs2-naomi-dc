@@ -24,5 +24,10 @@ compression.h, session/game_session.h):
 - No printf for a packet that is dropped or can't be read.
 - The advance event says whether a player's input for its frame is a guess (predicted): a session can roll back
   only to the frame before such a one, so the game keeps only those frames' states.
+- src/input.cpp: a raised input delay repeats the last input once for each frame the delay grows (it repeated it
+  as many times as the new delay, and dropped as many local inputs as the old delay: 1 to 3 repeated it 3 times and
+  dropped the next input).
+- gekko_newest_input: the newest frame a remote player's inputs are in for, read only (the port counts short stops
+  in the other side's input with it).
 - include/private/gekko_types.h: the 32-bit types are int and unsigned int, which newlib's int32_t (long) isn't.
 Built with NDEBUG, so an unknown message type is dropped rather than stopping the game.

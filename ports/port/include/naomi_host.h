@@ -51,7 +51,7 @@ typedef struct {
     char* bss_end;
 } HOST_SPAN;
 
-/* a fight as the game holds it, copied by the running program (port/game/fight.c) for the OSC output */
+/* a fight as the game holds it, copied by the running program (port/game/fight.c) for the OSC output and netplay */
 typedef struct {
     int16_t vitality, vital_max, gauge;     /* vitality below 0 once beaten; the gauge by groove (osc.c) */
     int16_t max_timer, orig_combo_timer;    /* MAX's frames left (S, N, K), the A groove's Original Combo's */
@@ -78,7 +78,7 @@ typedef struct HOST_PROGRAM {
     int (*team)(int side, int after);   /* the Dreamcast's: side's team member after the one fighting (0 that one),
                                            its character, or -1 (port/dc/dc_team.c); NULL in the others */
     const HOST_PLACE* place;        /* ended by a 0 address */
-    void (*fight)(HOST_FIGHT* f);   /* the fight's state (port/game/fight.c), or NULL: the test program, or no OSC */
+    void (*fight)(HOST_FIGHT* f);   /* the fight's state (port/game/fight.c), or NULL: the test program, or no OSC and no netplay */
 } HOST_PROGRAM;
 
 extern const HOST_PROGRAM arc_program;

@@ -40,6 +40,7 @@ namespace Gekko {
         GekkoSessionEvent** Events(i32* count) override;
 
         f32 FramesAhead() override;
+        i32 NewestInput(i32 player) override;
 
         void NetworkStats(i32 player, GekkoNetworkStats* stats) override;
 

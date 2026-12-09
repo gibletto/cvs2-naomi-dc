@@ -78,3 +78,16 @@ void menu_text(uint32_t* buf, int w, int h, int x, int y, const char* s, uint32_
         draw_char(buf, w, h, x, y, *s, color, scale);
     }
 }
+
+/* the port's pause, over the frame it stopped on: PAUSED in a darkened band across the middle */
+void menu_paused(uint32_t* buf, int w, int h) {
+    const int scale = 4, top = h / 2 - 7 * scale, bottom = h / 2 + 7 * scale;
+    int x, y;
+    for (y = top; y < bottom; y++) {
+        for (x = 0; x < w; x++) {
+            uint32_t p = buf[(size_t)y * w + x];
+            buf[(size_t)y * w + x] = 0xFF000000u | (p >> 2 & 0x3F3F3F);
+        }
+    }
+    menu_text(buf, w, h, (w - (6 * 6 - 1) * scale) / 2, h / 2 - 7 * scale / 2, "PAUSED", 0xFFFFFFFFu, scale);
+}

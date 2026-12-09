@@ -63,6 +63,7 @@ typedef struct {
 
 struct STATE {
     unsigned frame;         /* NOT_KEPT: none */
+    int tag;                /* the caller's (state_tag) */
     size_t stack;           /* bytes of the stack kept */
     uint32_t mark;          /* the undo log's, for the live regions */
     uint32_t live_hash;     /* their hash, when checking */
@@ -504,6 +505,7 @@ STATE* state_new(void) {
     STATE* s = host_try_malloc(sizeof(STATE) + fixed_bytes + stack_most);
     if (s != NULL) {
         s->frame = 0;
+        s->tag = -1;
         s->stack = 0;
     }
     return s;
@@ -582,18 +584,31 @@ int state_kept(const STATE* s) {
     return s->frame != NOT_KEPT;
 }
 
+void state_tag(STATE* s, int tag) {
+    s->tag = tag;
+}
+
+int state_tag_of(const STATE* s) {
+    return s->tag;
+}
+
 static void cells_keep(int back);
 
-void state_load(const STATE* s) {
+int state_load(const STATE* s) {
     const unsigned char* at = s->data;
     int i;
+    /* a saved stack is never empty (it starts with the wait's jump buffer) nor more than is kept */
+    if (s->frame == NOT_KEPT || s->stack == 0 || s->stack > stack_most) {
+        host_log("state: no sane state to load (frame %u, %lu bytes of stack)", s->frame, (unsigned long)s->stack);
+        return 0;
+    }
     ahead.on = 0;
-    cells_keep(0);
+    cells_keep(0);      /* only a copy of the table as it is now */
     if (undo) {
         uint64_t t = now_ticks();
         if (!state_undo_back(s->mark)) {
             host_log("state: the undo log can't go back to frame %u", s->frame);
-            abort();
+            return 0;
         }
         back_ticks += now_ticks() - t;
     }
@@ -612,6 +627,7 @@ void state_load(const STATE* s) {
     if (state_loaded != NULL) {
         state_loaded();
     }
+    return 1;
 }
 
 int state_stops(void) {
@@ -2302,7 +2318,9 @@ void state_test_after(HOST_INPUT* in) {
                 naomi_run_frame();
             }
             t = now_ticks();
-            state_load(ring[from % ring_n]);
+            if (!state_load(ring[from % ring_n])) {
+                abort();
+            }
             timed(&t_load, now_ticks() - t);
             board_resim = 1;
             for (k = from; k < at; k++) {

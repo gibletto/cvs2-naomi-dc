@@ -1,5 +1,5 @@
 diff --git a/fpga_io.cpp b/fpga_io.cpp
-index 0272742..9a927b3 100644
+index 0272742..ab9aa35 100644
 --- a/fpga_io.cpp
 +++ b/fpga_io.cpp
 @@ -8,6 +8,7 @@
@@ -286,14 +286,14 @@ index 97c9b1d..5a842de 100644
  
  extern char joy_bnames[NUMBUTTONS][32];
 diff --git a/menu.cpp b/menu.cpp
-index a8d8bd8..c58928a 100644
+index a8d8bd8..9447dbe 100644
 --- a/menu.cpp
 +++ b/menu.cpp
 @@ -166,6 +166,10 @@ enum MENU
  	MENU_ARCADE_DIP1,
  	MENU_ARCADE_DIP2,
  
-+	// the program's own page (menu_extra)
++	// the program's own pages (menu_extra)
 +	MENU_EXTRA1,
 +	MENU_EXTRA2,
 +
@@ -305,22 +305,39 @@ index a8d8bd8..c58928a 100644
  static uint32_t menusub_last = 0; //for when we allocate it dynamically and need to know last row
  static uint64_t menumask = 0; // Used to determine which rows are selectable...
 +int menu_core_entry = 0;
-+menu_extra_t menu_extra = {};
-+static int extra_entry = -1;
++menu_extra_t menu_extra[MENU_EXTRAS] = {};
++static int extra_entry[MENU_EXTRAS] = { -1, -1, -1, -1 }, extra_cur;
 +static int extra_rows[16], extra_raw;
  static uint32_t menu_timer = 0;
  static uint32_t menu_save_timer = 0;
  static uint32_t load_addr = 0;
-@@ -2125,6 +2133,16 @@ void HandleUI(void)
+@@ -1066,6 +1074,14 @@ void build_advanced_map_summary(advancedButtonMap *abm, char *dest_str, size_t d
+ 	snprintf(dest_str, dest_size, "%s->%s", input_str, output_str);
+ }
+ 
++// the program's line at the core page's row sub, or -1
++static int extra_at(uint32_t sub)
++{
++	for (int x = 0; x < MENU_EXTRAS; x++)
++		if (extra_entry[x] >= 0 && sub == (uint32_t)extra_entry[x]) return x;
++	return -1;
++}
++
+ void HandleUI(void)
+ {
+ 	PROFILE_FUNCTION();
+@@ -2125,6 +2141,18 @@ void HandleUI(void)
  
  			if (!entry) break;
  
-+			extra_entry = -1;
-+			if (!page && menu_extra.label && entry < OsdGetSize() - 2)
++			for (int x = 0, blank = last_space; x < MENU_EXTRAS; x++)
 +			{
-+				if (!last_space) MenuWrite(entry++, "", 0, 0);
-+				extra_entry = selentry;
-+				MenuWrite(entry++, menu_extra.label, menusub == selentry, 0);
++				extra_entry[x] = -1;
++				if (page || !menu_extra[x].label || entry >= OsdGetSize() - 2 - (menu_extra[x].gap && blank)) continue;
++				if (!blank || menu_extra[x].gap) MenuWrite(entry++, "", 0, 0);
++				blank = 1;
++				extra_entry[x] = selentry;
++				MenuWrite(entry++, menu_extra[x].label, menusub == selentry, 0);
 +				menumask = (menumask << 1) | 1;
 +				selentry++;
 +			}
@@ -328,19 +345,24 @@ index a8d8bd8..c58928a 100644
  			for (; entry < OsdGetSize() - 1; entry++) MenuWrite(entry, "", 0, 0);
  
  			// exit row
-@@ -2225,6 +2243,11 @@ void HandleUI(void)
+@@ -2225,6 +2253,16 @@ void HandleUI(void)
  				page = 0;
  			}
  		}
-+		else if (select && !page && extra_entry >= 0 && menusub == (uint32_t)extra_entry && mgl->done)
++		else if (select && !page && mgl->done && extra_at(menusub) >= 0)
 +		{
-+			menustate = MENU_EXTRA1;
-+			menusub = 0;
++			extra_cur = extra_at(menusub);
++			if (menu_extra[extra_cur].rows)
++			{
++				menustate = MENU_EXTRA1;
++				menusub = 0;
++			}
++			else menustate = menu_extra[extra_cur].act(-1, MENU_KEY_SELECT) == MENU_EXTRA_CLOSE ? MENU_NONE1 : MENU_GENERIC_MAIN1;
 +		}
  		else if (select || recent || minus || plus || !mgl->done)
  		{
  			if (!mgl->done)
-@@ -2749,16 +2772,20 @@ void HandleUI(void)
+@@ -2749,16 +2787,20 @@ void HandleUI(void)
  			parentstate = MENU_COMMON1;
  			int n;
  
@@ -364,20 +386,20 @@ index a8d8bd8..c58928a 100644
  
  				if (cfg.osd_lock[0] && !cfg.osd_lock_time)
  				{
-@@ -3437,6 +3464,75 @@ void HandleUI(void)
+@@ -3437,6 +3479,75 @@ void HandleUI(void)
  		}
  		break;
  
 +	case MENU_EXTRA1:
 +	{
 +		helptext_idx = 0;
-+		OsdSetTitle(menu_extra.title);
++		OsdSetTitle(menu_extra[extra_cur].title);
 +		menustate = MENU_EXTRA2;
 +		parentstate = MENU_EXTRA1;
 +		char line[16][32] = {};
 +		uint32_t pick = 0;
 +		int max = OsdGetSize() - 1;
-+		int n = menu_extra.rows(line, max > 16 ? 16 : max, &pick, &extra_raw);
++		int n = menu_extra[extra_cur].rows(line, max > 16 ? 16 : max, &pick, &extra_raw);
 +		uint32_t picks = 0;
 +		for (int i = 0; i < n && !extra_raw; i++) picks += pick >> i & 1;
 +		if (menusub > picks) menusub = picks;
@@ -418,21 +440,21 @@ index a8d8bd8..c58928a 100644
 +		{
 +			int key = select ? MENU_KEY_SELECT : left ? MENU_KEY_LEFT : right ? MENU_KEY_RIGHT : up ? MENU_KEY_UP :
 +				down ? MENU_KEY_DOWN : back ? MENU_KEY_BACK : -1;
-+			if (key >= 0) r = menu_extra.act(-1, key);
++			if (key >= 0) r = menu_extra[extra_cur].act(-1, key);
 +		}
 +		else if (back || (select && menusub == menusub_last)) r = MENU_EXTRA_PARENT;
 +		else if (select || left || right || minus || plus)
 +		{
 +			int key = select ? MENU_KEY_SELECT : (left || minus) ? MENU_KEY_LEFT : MENU_KEY_RIGHT;
-+			r = menu_extra.act(extra_rows[menusub], key);
++			r = menu_extra[extra_cur].act(extra_rows[menusub], key);
 +		}
-+		if (r == MENU_EXTRA_STAY && menu_extra.poll) r = menu_extra.poll();
++		if (r == MENU_EXTRA_STAY && menu_extra[extra_cur].poll) r = menu_extra[extra_cur].poll();
 +		if (r == MENU_EXTRA_DRAW) menustate = MENU_EXTRA1;
 +		else if (r == MENU_EXTRA_CLOSE) menustate = MENU_NONE1;
 +		else if (r == MENU_EXTRA_PARENT)
 +		{
 +			menustate = MENU_GENERIC_MAIN1;
-+			menusub = extra_entry >= 0 ? extra_entry : 0;
++			menusub = extra_entry[extra_cur] >= 0 ? extra_entry[extra_cur] : 0;
 +		}
 +	}
 +	break;
@@ -441,32 +463,47 @@ index a8d8bd8..c58928a 100644
  		if (menu || left)
  		{
 diff --git a/menu.h b/menu.h
-index b69bdfb..bf471c1 100644
+index b69bdfb..f5e3764 100644
 --- a/menu.h
 +++ b/menu.h
-@@ -6,6 +6,22 @@
+@@ -6,6 +6,25 @@
  void SelectFile(const char* path, const char* pFileExt, int Options, unsigned char MenuSelect, unsigned char MenuCancel);
  
  void HandleUI(void);
 +extern int menu_core_entry;
 +
-+// A page of the program's own, as the core page's last line before Exit (label NULL: none). rows fills up to max lines
++// Pages of the program's own, as the core page's last lines before Exit (label NULL: none). rows fills up to max lines
 +// and returns how many; *pick has a bit per line that can be chosen, *raw asks for the keys as they come (no list).
 +// key: MENU_KEY_*, row the chosen line (or -1 for raw keys); it returns MENU_EXTRA_*. poll, called while the page
 +// shows, returns MENU_EXTRA_* too (STAY: no change).
 +enum { MENU_KEY_SELECT, MENU_KEY_LEFT, MENU_KEY_RIGHT, MENU_KEY_UP, MENU_KEY_DOWN, MENU_KEY_BACK };
 +enum { MENU_EXTRA_STAY, MENU_EXTRA_DRAW, MENU_EXTRA_CLOSE, MENU_EXTRA_PARENT };
++// Without rows, the line acts when chosen: act(-1, MENU_KEY_SELECT), DRAW for the core page again or CLOSE.
 +struct menu_extra_t
 +{
 +	const char *label, *title;
 +	int (*rows)(char (*line)[32], int max, uint32_t *pick, int *raw);
 +	int (*act)(int row, int key);
 +	int (*poll)(void);
++	int gap;	// a blank line before it
 +};
-+extern menu_extra_t menu_extra;
++#define MENU_EXTRAS 4
++extern menu_extra_t menu_extra[MENU_EXTRAS];
  void menu_key_set(unsigned int c);
  void menu_process_save();
  void PrintDirectory(int expand = 0);
+diff --git a/scheduler.cpp b/scheduler.cpp
+index afa29b2..25b1009 100644
+--- a/scheduler.cpp
++++ b/scheduler.cpp
+@@ -91,5 +91,6 @@ void scheduler_run(void)
+ 
+ void scheduler_yield(void)
+ {
+-	co_switch(co_scheduler);
++	// a program that runs HandleUI from its own loop has no scheduler: a long folder scan just goes on
++	if (co_scheduler) co_switch(co_scheduler);
+ }
 diff --git a/user_io.cpp b/user_io.cpp
 index 89f33e2..5ca1996 100644
 --- a/user_io.cpp

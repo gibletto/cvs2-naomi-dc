@@ -178,7 +178,7 @@ int ctr_net_frame(HOST_INPUT* in, int test_run) {
     if (rate_debt >= 1) {
         rate_debt -= 1;
         rate_held++;
-        net_keep_coin(in);
+        net_keep_presses(in);
         hold();
         return 0;
     }

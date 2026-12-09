@@ -4,7 +4,9 @@
 // 12 Test, 13 Service. The game's first start unpacking its
 // data is shown on the OSD from unpack_*: a game sees them when the page is
 // that long. The game's netplay puts its state there too (net_*, a line in
-// note), for the wrapper's Netplay page.
+// note), for the wrapper's Netplay page; and the pause and the game's
+// settings are asked for and shown there (pause_*, set_*). Bit 14 is the
+// pad's Pause button.
 #ifndef CVS2_JOY_SHM_H
 #define CVS2_JOY_SHM_H
 
@@ -30,10 +32,29 @@ typedef struct {
 	uint32_t net_state;              // CVS2_NET_*, and 0x100 delay-based, 0x200 another version seen, the delay << 16
 	uint32_t net_ping;               // ms, ~0 unknown
 	char     net_code[24];           // this side's room code, or ""
+	uint32_t pause_asked;            // one more each time Pause is chosen on the OSD
+	uint32_t pause_state;            // the game's CVS2_PAUSE_*
+	uint32_t set_asked;              // a setting asked for: a serial << 16, CVS2_SET_* << 8, the value
+	uint32_t set_taken;              // the serial of the last one the game took
+	uint32_t set_state;              // the game's CVS2_SETS_* bits
+	int8_t   set_value[16];          // each CVS2_SET_* as saved
 } MisterJoyShm;
 
 enum { CVS2_NET_OFF, CVS2_NET_CONNECTING, CVS2_NET_PLAYING, CVS2_NET_OVER };
 #define CVS2_NET_OTHER 0x200         // connecting: another version seen on this network (never which)
 #define CVS2_NET_EXIT 20             // a netplay run's exit: the game started again as it was
+#define CVS2_RESTART_EXIT 21         // the game asked to be started again (a new crop needs it)
+
+// the pause: running, paused, or not now (netplay, a replay, the test program)
+enum { CVS2_PAUSE_RUNNING, CVS2_PAUSE_PAUSED, CVS2_PAUSE_NET, CVS2_PAUSE_SCRIPT, CVS2_PAUSE_TEST };
+// the settings page: crop= (-1: none), then two acts, the defaults and a restart
+#define CVS2_SETS 11                 // the arcade's settings, set_value[0] on (the game's test_settings.h, TS_*)
+enum { CVS2_SET_CROP = 13, CVS2_SET_DEFAULTS = 14, CVS2_SET_RESTART = 15 };
+#define CVS2_SETS_SHOWN   1          // set_value holds the arcade's settings
+#define CVS2_SETS_NET     2          // not now: netplay (both sides play the host's)
+#define CVS2_SETS_SCRIPT  4          // not now: a replay or a test runs
+#define CVS2_SETS_TEST    8          // not now: the test program is on
+#define CVS2_SETS_WAITING 16         // saved, taken at the game's next start (crop too)
+#define CVS2_SETS_DC      32         // the Dreamcast version: its settings are its own
 
 #endif

@@ -53,11 +53,36 @@ There are two ways to play:
 - **Delay-based** waits each frame for the other player's input. Nothing is ever replayed, but a late packet holds
   the game up for a moment.
 
-Both add a few frames of input delay, picked from the ping unless you set it. If either side asks for delay-based,
-both play delay-based. Both sides also need the same release and the same game data.
+Both add a few frames of input delay. If either side asks for delay-based, both play delay-based, with the longer of
+the two delays. Both sides also need the same release and the same game data. In delay-based play, auto picks the
+delay once, from the ping as the match starts: enough for the trip, with about half a frame to spare for a late
+packet. Off a wired LAN, packets often come late, and each one late pauses both sides.
+
+### Each side's own delay
+
+In rollback, each side plays with its own delay, and it only changes its own rollbacks. GekkoNet keeps the two sides
+in step by comparing how far ahead each one is, and it counts each side's delay in that. So a side with 3 frames
+more delay than the other runs 3 frames behind it: the other side's input reaches it 3 frames sooner, and it rolls
+back that much less. The other side's input delay and rollbacks are what they'd be anyway. (GGPO shares the gain
+between the two instead.)
+
+The number of rollbacks stays the same: any frame shown on a guess gets corrected when the guess was wrong. What
+delay cuts is how many frames a correction changes. The end report's "frames shown on a guess" line measures it. At
+a 130 ms ping it was 4.1 frames with no delay and 0.7 with 3, while the other side's stayed near 3.3 either way. The
+rollbacks' "frames each" count is bigger, since a rollback replays from the last kept save.
+
+With `net_delay = auto`, a side picks its delay from the ping 6 seconds in, as the game starts up, and again each
+time the game sets up a round, before the round's input counts. It reads GekkoNet's ping four times a second and
+keeps the last 16 seconds. It picks enough frames for the trip of the middle ping plus how far they usually stray
+from it, and 4 ms to spare, up to `net_delay_most` (2, or 3 on a screen of 120 Hz or more). It raises the delay at
+once, but lowers it only when two set-ups in a row want it lower. A delay raised repeats the side's last input for
+the new frames, and one lowered leaves out as many of its new inputs, which is why it only changes then.
+`net_delay = auto_delay` (prefer delay) is auto up to 6 frames, and `auto_rollback` (prefer rollback) auto up to 1.
+If a match ends with auto at its most and big corrections, the end text suggests prefer delay.
 
 Both play at the slower side's speed. A PC just switches to it. A MiSTer or a 3DS screen runs at a fixed speed, so
-if it's the faster one, it skips a frame now and then to stay level. In delay-based play it spreads those skips out
+if it's the faster one, it skips a frame now and then to stay level. A button pressed in a skipped frame, or while
+the game waits on a late packet, counts in the next frame instead of being lost. In delay-based play it spreads those skips out
 evenly and adds a frame of delay to cover them.
 
 ### Staying in step
@@ -105,7 +130,9 @@ same on a PC, a MiSTer or a 3DS. If the sums ever differ, the match ends and say
 - It never answers a stranger with more than they sent, and it limits how often it answers, so it can't be used to
   flood someone else.
 - If the two games ever go out of step, the match ends and says so. Waits of a tenth of a second or more for the
-  other side's input are counted and shown at the end.
+  other side's input are counted and shown at the end. In rollback, so are the times the other side's new inputs come 3 frames or
+  more apart, which a lag switch or a delay lowered in the middle of a round makes: the log has them all, and the
+  end shows them from 10 on (a network makes a few a match).
 - A session gives up if it hasn't started within a minute, or if it goes quiet for 10 seconds.
 
 The game runs as native code, so a player who found a way to steer it could reach your machine. Only button presses
@@ -139,6 +166,8 @@ Switches, set in the environment:
   roll back over it.
 - `CVS2_NET_MODE=delay`: plays delay-based.
 - `CVS2_NET_DELAY_FIXED=1`: delay-based play keeps the delay you set, instead of raising it from the ping.
+- `CVS2_NET_DELAY_MOST=N`: like `net_delay_most`.
+- `CVS2_NET_TEST_DELAYS=d,d,...`: rollback takes these delays at the round set-ups, one each, instead of auto's.
 - `CVS2_NET_SUMS=N`: compares the checksum every N frames instead of 16 (set it the same on both sides).
 - `CVS2_NET_SAVE_ALL=1`: saves every frame, not just the ones a rollback might go back to.
 - `CVS2_NET_LIMITED=0`: saves every frame played on a guess, like `net_saving = full`.

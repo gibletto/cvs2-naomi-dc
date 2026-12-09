@@ -196,22 +196,27 @@ static void field_draw(const FIELD_TEXT* f, int line, uint32_t color, int cursor
 
 enum { ROW_HOST, ROW_LAN, ROW_JOIN, ROW_MODE, ROW_DELAY, ROW_BACK, ROWS };
 
-/* net_mode: rollback or delay; net_delay: auto or 1 to 5 frames */
+/* net_mode: rollback or delay (no rollback); net_delay: one of DELAYS */
 static int mode_delay(void) {
     return config_get("net_mode") != NULL && strcmp(config_get("net_mode"), "delay") == 0;
 }
 
+static const char* const DELAYS[] = { "auto", "auto_delay", "auto_rollback", "0", "1", "2", "3", "4", "5", "6" };
+enum { DELAY_CHOICES = sizeof DELAYS / sizeof DELAYS[0] };
+
 static int delay_now(void) {
     const char* d = config_get("net_delay");
-    int n = d != NULL ? atoi(d) : 0;
-    return n >= 1 && n <= 5 ? n : 0;    /* 0: auto */
+    int i;
+    for (i = 0; d != NULL && i < DELAY_CHOICES; i++) {
+        if (strcmp(d, DELAYS[i]) == 0) {
+            return i;
+        }
+    }
+    return 0;
 }
 
 static void delay_turn(int way) {
-    char v[4];
-    int n = (delay_now() + way + 6) % 6;
-    snprintf(v, sizeof v, "%d", n);
-    config_set("net_delay", n == 0 ? "auto" : v);
+    config_set("net_delay", DELAYS[(delay_now() + way + DELAY_CHOICES) % DELAY_CHOICES]);
 }
 
 static int open_, row;
@@ -309,15 +314,17 @@ void netmenu_draw(uint32_t* frame, int w, int h) {
     static const char* const names[ROWS] = { "HOST", "JOIN ON THIS NETWORK", "JOIN WITH CODE OR IP", "MODE", "DELAY",
                                              "BACK" };
     static const int lines[ROWS] = { 3, 5, 7, 10, 11, 13 };
-    char value[24];
-    int i;
+    char value[32], hint[48];
+    int i, d;
     begin(frame, w, h);
     for (i = 0; i < ROWS; i++) {
         uint32_t color = i == row ? YELLOW : WHITE;
         text_at(0, lines[i], names[i], color);
     }
-    text_at(8, lines[ROW_MODE], mode_delay() ? "< DELAY >" : "< ROLLBACK >", row == ROW_MODE ? YELLOW : WHITE);
-    snprintf(value, sizeof value, delay_now() == 0 ? "< AUTO >" : "< %d >", delay_now());
+    text_at(8, lines[ROW_MODE], mode_delay() ? "< NO ROLLBACK >" : "< ROLLBACK >", row == ROW_MODE ? YELLOW : WHITE);
+    d = delay_now();
+    snprintf(value, sizeof value, d == 0 ? "< AUTO >" : d == 1 ? "< AUTO (PREFER DELAY) >" :
+             d == 2 ? "< AUTO (PREFER ROLLBACK) >" : "< %s >", DELAYS[d]);
     text_at(8, lines[ROW_DELAY], value, row == ROW_DELAY ? YELLOW : WHITE);
     field_draw(&join, lines[ROW_JOIN] + 1, row == ROW_JOIN ? YELLOW : GREY, row == ROW_JOIN);
     if (note[0] != 0) {
@@ -329,9 +336,24 @@ void netmenu_draw(uint32_t* frame, int w, int h) {
     } else if (row == ROW_JOIN) {
         text_at(0, 24, "TYPE OR CTRL+V   A ON A PAD EDITS", GREY);
         text_at(0, 25, "ENTER JOIN   ESC/B BACK", GREY);
-    } else if (row == ROW_MODE || row == ROW_DELAY) {
-        text_at(0, 23, "DELAY-BASED IF EITHER SIDE ASKS,", GREY);
-        text_at(0, 24, "AND THE LONGER OF THE TWO DELAYS", GREY);
+    } else if (row == ROW_MODE) {
+        text_at(0, 22, "NO ROLLBACK: EACH FRAME WAITS FOR THE", GREY);
+        text_at(0, 23, "OTHER SIDE. FOR A WIRED LAN. IF EITHER", GREY);
+        text_at(0, 24, "SIDE PICKS IT, BOTH PLAY IT", GREY);
+        text_at(0, 25, "LEFT/RIGHT CHANGE   ESC/B BACK", GREY);
+    } else if (row == ROW_DELAY) {
+        if (mode_delay()) {
+            text_at(0, 23, "NO ROLLBACK: BOTH SIDES PLAY THE", GREY);
+            text_at(0, 24, "LONGER OF THE TWO DELAYS", GREY);
+        } else if (d == 0) {
+            text_at(0, 23, "SET FROM THE PING BEFORE EACH ROUND", GREY);
+            text_at(0, 24, "", GREY);
+        } else {
+            snprintf(hint, sizeof hint, "ALWAYS %s FRAMES (ABOUT %d MS).", DELAYS[d], atoi(DELAYS[d]) * 17);
+            text_at(0, 23, d == 1 ? "MORE DELAY, FEWER CORRECTIONS." : d == 2 ? "LESS DELAY, MORE CORRECTIONS." : hint,
+                    GREY);
+            text_at(0, 24, "ONLY CHANGES YOUR SIDE, NOT THEIRS", GREY);
+        }
         text_at(0, 25, "LEFT/RIGHT CHANGE   ESC/B BACK", GREY);
     } else {
         text_at(0, 25, "ENTER/A SELECT   ESC/B BACK", GREY);

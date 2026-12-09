@@ -1,5 +1,6 @@
 /*
- * fight.c  The fight's state copied from the running program's works, for the OSC output (port/sdl/osc.c).
+ * fight.c  The fight's state copied from the running program's works, for the OSC output (port/sdl/osc.c) and
+ * netplay's auto delay (port/net/net_play.c).
  * Built into each game program with its own headers, so the Dreamcast's larger PLAYER_WORK is read right.
  * Written for this port.
  */

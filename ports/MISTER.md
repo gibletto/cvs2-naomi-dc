@@ -65,8 +65,8 @@ USA. In `games/cvs2/cvs2.cfg`:
 
 Set the buttons once in the OSD (System, Define joystick buttons), like for any core. It asks for the game's own
 buttons in order: LP, MP, HP, LK, MK, HK (light, medium and heavy punch, then kick), Coin, Start, Test and Service,
-then HP2 and HK2. Those last two are a second heavy punch and kick for an eight-button stick or pad (L2 and R2, say).
-Test opens the arcade's own test program.
+then HP2 and HK2, then Pause. HP2 and HK2 are a second heavy punch and kick for an eight-button stick or pad (L2 and
+R2, say). Test opens the arcade's own test program.
 
 A pad you haven't set up yet plays like the cabinet, Y X L over B A R:
 
@@ -78,7 +78,7 @@ A pad you haven't set up yet plays like the cabinet, Y X L over B A R:
 | Select      | coin                       |
 | Start       | start                      |
 
-Test, Service, HP2 and HK2 aren't on any button until you set them. The first pad is player 1's, the second player
+Test, Service, HP2, HK2 and Pause aren't on any button until you set them. The first pad is player 1's, the second player
 2's.
 
 A button map from an older version of this game carries over at the next start (L2 becomes HP2, R2 HK2, L3 Test
@@ -106,11 +106,27 @@ and leave your lines alone.
   memory card only keeps what you've really won.
 - `osc = HOST:PORT`: send the fight's state over the network, for a scoreboard or stage lights on another machine
   (OSC.md in the source lists the messages). Off by default.
+- `crop = 24`: cut lines off the top and bottom (any number up to 120), so the rest fills more of an HDMI screen.
+  It applies from the next start. Leave it off on a CRT, where it stretches the picture taller instead. It's also
+  on the Game settings page below.
 - `rate`, `vsync` and `vrr`: the speed, below.
 
 And in `games/cvs2/env.txt`:
 
 - `PND_240P=1`: for a 15 kHz CRT, draw the game in 240 lines without interlace (`PND_240P=0` turns it off)
+
+The game adds these lines at the end of the OSD's page:
+
+- **Pause** stops the game, with PAUSED on screen and the sound off, until you pick **Resume** (same line) or press
+  the Pause button. Not in netplay, while a replay plays, or in the test program.
+- **Game settings** has the arcade test program's settings: difficulty, damage, timer speed, game speed, continue,
+  join-in, event, sound, demo sound and free play, and the battle type once the test program's password has opened
+  it. They're saved the same way the test program saves them. Free play changes straight away. The rest only take
+  effect when the game starts, so they say "(restart)": change one, then pick **Restart the game** at the bottom
+  of the page. They can't be changed during netplay. The Dreamcast version keeps its settings in its own Options.
+  **Crop** (above) is on this page in both versions.
+- **Netplay**, below.
+- **Restart the game** starts just the game again, not the MiSTer. In netplay it leaves the session first.
 
 ### Speed
 
@@ -157,13 +173,15 @@ for the MiSTer. `games/cvs2/logs/wrapper.log` says `spd_quirk=N` when it's on.
 ## Netplay
 
 Two players over a LAN or the internet, against another MiSTer or a PC on the same release. Press F12, then go to
-the game's page:
+the Netplay page:
 
 - **Host a game:** the game restarts and waits (UDP port 7000), and the page shows a code to give the other player.
 - **Join on this network:** joins the first game hosted on your network.
 - **Join with a code:** enter the host's code, one character at a time.
-- **Mode** and **Input delay:** delay-based with 1 frame (the default) is best on a wired LAN; rollback suits the
-  internet.
+- **Mode** and **Input delay:** leave them on Rollback and Auto, which suit a LAN and the internet alike. Auto (prefer
+  delay) gives a long-distance match fewer corrections for a little more delay, and Auto (prefer rollback) does the
+  opposite. Your delay only changes your own screen. No rollback is for a wired LAN tournament. The page explains
+  each choice. Settings kept by an earlier release go back to these defaults once.
 
 Both players start a fresh game with the host's game and settings, and no saves are read or written. Your own game
 comes back when the session ends. Netplay's settings are kept in `games/cvs2/netplay.txt`. The connection is

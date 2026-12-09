@@ -48,6 +48,7 @@ game's own window, so it works with a controller in Steam's Game Mode.
 - F2: the arcade's test button. It opens the arcade's own test menu (its settings, book-keeping and board tests),
   using player 1's controls. Pick EXIT to go back to the game.
 - F3: frame times.
+- P or Pause: pause, and press again to carry on. P only works if no control uses it. Not in netplay.
 - F9: switch between the arcade and the Dreamcast.
 - F10: scaling (integer, fit, stretch).
 - F11 or Alt+Enter: full screen.
@@ -223,8 +224,8 @@ Two players can play over a LAN or the internet, each with their own player 1 co
 (delay-based only; see 3DS.md).
 
 Both players need the same release and the game data for whatever the host is playing. Netplay always starts from
-the game's defaults and doesn't touch your saves. The host's unlock, free play and country settings are used. F1, F2
-and F9 are off during a match; Escape leaves.
+the game's defaults and doesn't touch your saves. The host's unlock, free play and country settings are used. F1, F2,
+F9 and the pause are off during a match; Escape leaves.
 
 Only play with people you trust. Going through a relay (below) also hides your address from them.
 
@@ -235,6 +236,7 @@ Only play with people you trust. Going through a relay (below) also hides your a
 - **Join on this network:** joins the first game hosted on your network.
 - **Join with code or IP:** paste (Ctrl+V) or type the host's code, or an `IP:PORT`, and press Enter. On a pad, press
   A, then build the code one character at a time with up and down. A code you copied earlier is already filled in.
+- **Mode** and **Delay:** see "Which settings?" below. The defaults suit most matches.
 
 If a router blocks the joining player, their screen shows a code of its own. The host pastes it into **Their code**,
 and then both routers let each other through.
@@ -258,8 +260,11 @@ and then both routers let each other through.
   router and want people to join by IP. On a LAN or a VPN (Radmin, Hamachi) you don't need it.
 - `net_relay = ADDRESS`: host through a relay (someone's server running `cvs2-relay`). Your code becomes the
   relay's, so the other player never sees your address. A relay also gets past routers that block a direct game.
-- `net_mode = delay`: delay-based instead of rollback (the default).
-- `net_delay`: frames of input delay. `auto` (default) picks it from the ping.
+- `net_mode = delay`: no rollback (see below).
+- `net_delay`: `auto` (the default), `auto_delay` (prefer delay), `auto_rollback` (prefer rollback), or a fixed 0 to
+  10 frames (see below).
+- `net_delay_most`: the most delay plain `auto` picks. 2 by default, or 3 on a screen of 120 Hz or more, which shows
+  each frame sooner, so the extra frame feels about the same.
 - `net_prediction`: how many frames rollback can guess ahead (8 by default).
 - `net_saving = full`: rollback keeps every frame, guessed or not. By default it keeps only the frames where both
   players' inputs are known, so each frame costs about the same, even on a laggy link. Both sides have to pick
@@ -272,18 +277,29 @@ The match is encrypted. If the two games ever fall out of step (different builds
 tells you. At the end, the screen says how often the other side's inputs stalled, which points to a bad connection or
 a lag switch.
 
-**Rollback or delay-based?**
+**Which settings?**
 
-- **Rollback** (default): a little input delay, and the game guesses the other player's input and corrects it when it
-  arrives.
-- **Delay-based** (`net_mode = delay`): each frame waits for the other side's input, so nothing ever gets corrected.
+Leave Mode on **Rollback** and Delay on **Auto**. That suits a LAN, a good connection and a far one.
 
-If the two sides' settings differ, both play the more careful one: delay-based if either picks it, the longer delay,
-and the slower speed.
+In rollback, your input shows after a few frames of delay. The game guesses the other player's input until it
+arrives, and corrects the picture if the guess was wrong.
 
-**For a LAN tournament:** use wired connections and set both sides to `net_mode = delay` and `net_delay = 1`. On a
-wired LAN nothing ever needs correcting. `net_delay = 0` adds no extra delay, but every frame waits on the other
-side.
+- **Auto** picks your delay from the ping before each round: 1 frame on a LAN, and up to 2 (3 on a screen of 120 Hz
+  or more) over the internet.
+- **Auto (prefer delay)** goes up to 6 frames, enough to cover a long trip. The game feels heavier, but there are
+  far fewer corrections. Good for long distances.
+- **Auto (prefer rollback)** stays at 1 frame. The game feels snappy, but on a long trip the characters jump more
+  when they're corrected.
+- **0 to 6** keeps it fixed.
+
+Your delay only changes your own screen. The other player's game is the same whatever you pick, so each of you can
+choose your own.
+
+**No rollback** makes each frame wait for the other player's input. Nothing is ever corrected, but a late packet
+pauses the game. It's for a wired LAN tournament, with Delay on 1. If either side picks it, both play it, with the
+longer of the two delays. A 3DS always plays this way.
+
+Both play at the slower side's speed.
 
 **Running a relay:** on a 64-bit Linux server, grab `cvs2-relay-linux-x86_64` from the release page and run it. It
 needs nothing else. Open UDP port 7100 and ports 40000-40999 to it. `--help` shows the other options. The Windows and

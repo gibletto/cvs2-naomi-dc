@@ -1,0 +1,65 @@
+opening	*	static const VEC3 op1_eye0[40] = {	static const VEC3 op1_eye0_m1[41] ; static const VEC3 *const op1_eye0 = op1_eye0_m1 + 1 ; static const VEC3 op1_eye0_m1[41] = { { 0.0f, 195.0f, 296.0f },	1
+opening	*	static const VEC3 op1_eye1[9] = {	static const VEC3 op1_eye1_m1[10] ; static const VEC3 *const op1_eye1 = op1_eye1_m1 + 1 ; static const VEC3 op1_eye1_m1[10] = { { 281.34f, 209.86f, -2335.01f },	1
+opening	*	static const VEC3 op1_target0[40] = {	static const VEC3 op1_target0_m1[41] ; static const VEC3 *const op1_target0 = op1_target0_m1 + 1 ; static const VEC3 op1_target0_m1[41] = { { -56.0f, 30.0f, 35.0f },	1
+opening	*	static const VEC3 op1_target1[9] = {	static const VEC3 op1_target1_m1[10] ; static const VEC3 *const op1_target1 = op1_target1_m1 + 1 ; static const VEC3 op1_target1_m1[10] = { { 280.55f, 210.07f, -2338.58f },	1
+opening	*	static const Float op1_roll0[40] = {	static const Float op1_roll0_m1[41] ; static const Float *const op1_roll0 = op1_roll0_m1 + 1 ; static const Float op1_roll0_m1[41] = { 0.0f,	1
+opening	*	static const Uint32 op1_time0[40] = {	static const Uint32 op1_time0_m1[41] ; static const Uint32 *const op1_time0 = op1_time0_m1 + 1 ; static const Uint32 op1_time0_m1[41] = { 0xc1a00000,	1
+opening	*	static const Uint32 op1_time1[9] = {	static const Uint32 op1_time1_m1[10] ; static const Uint32 *const op1_time1 = op1_time1_m1 + 1 ; static const Uint32 op1_time1_m1[10] = { 999999999,	1
+op1	*	static const OP_KEY4 op1_rise01[6] = {	static const OP_KEY4 op1_rise01_m1[7] = { { 999999999, 0.8f, 1.1f, 1.0f, 0.0f },	1
+op1	*	static const OP_KEY4 op1_rise02[6] = {	static const OP_KEY4 op1_rise02_m1[7] = { { 999999999, 0.85f, 0.0f, 1.0f, 10.0f },	1
+op1	*	op1_rise01,	op1_rise01_m1 + 1,	1
+op1	*	op1_rise02,	op1_rise02_m1 + 1,	1
+st02	*	static Float stg2_rock1[6] = {	static Float stg2_rock1_m2[8] ; static Float *const stg2_rock1 = stg2_rock1_m2 + 2 ; static Float stg2_rock1_m2[8] = { 0.0f, 1.0f,	1
+system	option_init	memcpy( &CS_Groove_Work[0], &edit_groove_def, sizeof( CS_Groove_Work ) ) ;	memcpy( &CS_Groove_Work[0], &edit_groove_def, sizeof( EDIT_GROOVE ) ) ;	1
+system	option_init	memcpy( &CS_Groove_Work[1], &edit_groove_def, sizeof( CS_Groove_Work ) ) ;	memcpy( &CS_Groove_Work[1], &edit_groove_def, sizeof( EDIT_GROOVE ) ) ; { static const struct { Uint32 chr[2] ; Uint32 col[2] ; Uint16 pal[2] ; } def_after = { { 0xffffffff, 0x00009fff }, { 0, 0 }, { 0x0000, 0xf39c } } ; memcpy( CS_net_Tomodachi, &def_after, sizeof( def_after ) ) ; }	1
+opening	*	static const VEC3 op2_eye0[66] = {	static const VEC3 op2_eye0_m1[67] ; static const VEC3 *const op2_eye0 = op2_eye0_m1 + 1 ; static const VEC3 op2_eye0_m1[67] = { { 5.258058e-38f, 5.574662e-38f, 0.004723787f },	1
+opening	*	static const VEC3 op2_target0[66] = {	static const VEC3 op2_target0_m1[67] ; static const VEC3 *const op2_target0 = op2_target0_m1 + 1 ; static const VEC3 op2_target0_m1[67] = { { -9.0f, 249.0f, -576.0f },	1
+opening	*	static const Uint32 op2_time0[66] = {	static const Uint32 op2_time0_m1[67] ; static const Uint32 *const op2_time0 = op2_time0_m1 + 1 ; static const Uint32 op2_time0_m1[67] = { 0xc501c000,	1
+opening	*	static const Float op2_roll0[66] = {	static const Float op2_roll0_m1[67] ; static const Float *const op2_roll0 = op2_roll0_m1 + 1 ; static const Float op2_roll0_m1[67] = { 0.004723787f,	1
+opening	*	static const VEC3 op2_eye1[9] = {	static const VEC3 op2_eye1_m1[10] ; static const VEC3 *const op2_eye1 = op2_eye1_m1 + 1 ; static const VEC3 op2_eye1_m1[10] = { { 7.590602e-38f, 1.0632415e-37f, 0.004723787f },	1
+opening	*	static const VEC3 op2_target1[9] = {	static const VEC3 op2_target1_m1[10] ; static const VEC3 *const op2_target1 = op2_target1_m1 + 1 ; static const VEC3 op2_target1_m1[10] = { { 0.0f, 0.0f, 669.0f },	1
+opening	*	static const Uint32 op2_time1[9] = {	static const Uint32 op2_time1_m1[10] ; static const Uint32 *const op2_time1 = op2_time1_m1 + 1 ; static const Uint32 op2_time1_m1[10] = { 0x41a00000,	1
+opening	*	static const Float op2_roll1[9] = {	static const Float op2_roll1_m1[10] ; static const Float *const op2_roll1 = op2_roll1_m1 + 1 ; static const Float op2_roll1_m1[10] = { 0.0f,	1
+opening	*	static const VEC3 op3_eye0[46] = {	static const VEC3 op3_eye0_m1[47] ; static const VEC3 *const op3_eye0 = op3_eye0_m1 + 1 ; static const VEC3 op3_eye0_m1[47] = { { -3.0f, -20.0f, -20.0f },	1
+opening	*	static const VEC3 op3_target0[46] = {	static const VEC3 op3_target0_m1[47] ; static const VEC3 *const op3_target0 = op3_target0_m1 + 1 ; static const VEC3 op3_target0_m1[47] = { { 0.0f, 55.5516f, -38.2592f },	1
+opening	*	static const Uint32 op3_time0[46] = {	static const Uint32 op3_time0_m1[47] ; static const Uint32 *const op3_time0 = op3_time0_m1 + 1 ; static const Uint32 op3_time0_m1[47] = { 0xc2c86873,	1
+opening	*	static const VEC3 op3_eye1[3] = {	static const VEC3 op3_eye1_m1[4] ; static const VEC3 *const op3_eye1 = op3_eye1_m1 + 1 ; static const VEC3 op3_eye1_m1[4] = { { 1.0819254e-37f, 1.3863278e-37f, 0.004723787f },	1
+opening	*	static const VEC3 op3_target1[3] = {	static const VEC3 op3_target1_m1[4] ; static const VEC3 *const op3_target1 = op3_target1_m1 + 1 ; static const VEC3 op3_target1_m1[4] = { { 18.0f, 22.0f, 14.0f },	1
+opening	*	static const Uint32 op3_time1[3] = {	static const Uint32 op3_time1_m1[4] ; static const Uint32 *const op3_time1 = op3_time1_m1 + 1 ; static const Uint32 op3_time1_m1[4] = { 999999999,	1
+opening	*	static const Float op3_roll1[3] = {	static const Float op3_roll1_m1[4] ; static const Float *const op3_roll1 = op3_roll1_m1 + 1 ; static const Float op3_roll1_m1[4] = { 2.0f,	1
+opening	*	static const VEC3 op3_eye2[22] = {	static const VEC3 op3_eye2_m1[23] ; static const VEC3 *const op3_eye2 = op3_eye2_m1 + 1 ; static const VEC3 op3_eye2_m1[23] = { { -25.0f, 360.0f, 360.0f },	1
+opening	*	static const VEC3 op3_target2[22] = {	static const VEC3 op3_target2_m1[23] ; static const VEC3 *const op3_target2 = op3_target2_m1 + 1 ; static const VEC3 op3_target2_m1[23] = { { 0.0f, 0.0f, 0.0f },	1
+opening	*	static const Uint32 op3_time2[22] = {	static const Uint32 op3_time2_m1[23] ; static const Uint32 *const op3_time2 = op3_time2_m1 + 1 ; static const Uint32 op3_time2_m1[23] = { 0xc0a00000,	1
+opening	*	static const VEC3 op4_eye0[32] = {	static const VEC3 op4_eye0_m1[33] ; static const VEC3 *const op4_eye0 = op4_eye0_m1 + 1 ; static const VEC3 op4_eye0_m1[33] = { { 1.3482775e-37f, 1.3609609e-37f, 0.004723787f },	1
+opening	*	static const VEC3 op4_target0[32] = {	static const VEC3 op4_target0_m1[33] ; static const VEC3 *const op4_target0 = op4_target0_m1 + 1 ; static const VEC3 op4_target0_m1[33] = { { 0.0f, 1110.0f, 668.275f },	1
+opening	*	static const Uint32 op4_time0[32] = {	static const Uint32 op4_time0_m1[33] ; static const Uint32 *const op4_time0 = op4_time0_m1 + 1 ; static const Uint32 op4_time0_m1[33] = { 0,	1
+opening	*	static const Float op4_roll0[32] = {	static const Float op4_roll0_m1[33] ; static const Float *const op4_roll0 = op4_roll0_m1 + 1 ; static const Float op4_roll0_m1[33] = { 0.004723787f,	1
+op2	*	static const OP_KEY2 op2_uv02[54] = {	static const OP_KEY2 op2_uv02_m1[55] = { { 999999999, 0.2265625f, 0.5f },	1
+op2	*	op2_uv02,	op2_uv02_m1 + 1,	1
+op2	*	static const OP_KEY2 op2_uv05[54] = {	static const OP_KEY2 op2_uv05_m1[55] = { { 999999999, 0.453125f, 0.5f },	1
+op2	*	op2_uv05,	op2_uv05_m1 + 1,	1
+op2	*	static const OP_KEY2 op2_uv08[16] = {	static const OP_KEY2 op2_uv08_m1[17] = { { 999999999, 0.0f, 0.5f },	1
+op2	*	op2_uv08,	op2_uv08_m1 + 1,	1
+op2	*	static const OP_KEY2 op2_uv11[4] = {	static const OP_KEY2 op2_uv11_m1[5] = { { 999999999, 0.2265625f, 0.5f },	1
+op2	*	op2_uv11,	op2_uv11_m1 + 1,	1
+op2	*	static const OP_KEY2 op2_uv14[54] = {	static const OP_KEY2 op2_uv14_m1[55] = { { 999999999, 0.2265625f, 0.5f },	1
+op2	*	op2_uv14,	op2_uv14_m1 + 1,	3
+op2	*	static const OP_KEY2 op2_uv17[54] = {	static const OP_KEY2 op2_uv17_m1[55] = { { 999999999, 0.453125f, 0.5f },	1
+op2	*	op2_uv17,	op2_uv17_m1 + 1,	3
+op2	*	static const OP_KEY2 op2_uv20[16] = {	static const OP_KEY2 op2_uv20_m1[17] = { { 999999999, 0.0f, 0.5f },	1
+op2	*	op2_uv20,	op2_uv20_m1 + 1,	3
+op2	*	static const OP_KEY2 op2_uv23[4] = {	static const OP_KEY2 op2_uv23_m1[5] = { { 999999999, 0.453125f, 0.25f },	1
+op2	*	op2_uv23,	op2_uv23_m1 + 1,	3
+op3	*	static const OP_KEYSP op3_keysp03[4] = {	static const OP_KEYSP op3_keysp03_m1[5] = { { 999999999, { 10.0f, 10.0f, 10.0f }, { 0.0f, 160.0f, 0.0f } },	1
+op3	*	op3_keysp03,	op3_keysp03_m1 + 1,	1
+op3	*	static const OP_KEYSP op3_keysp04[3] = {	static const OP_KEYSP op3_keysp04_m1[4] = { { 999999999, { 10.0f, 10.0f, 10.0f }, { 0.0f, 22.0f, -1.0f } },	1
+op3	*	op3_keysp04,	op3_keysp04_m1 + 1,	1
+op4	*	static const OP_KEY3 op4_key3_01[5] = {	static const OP_KEY3 op4_key3_01_m1[6] = { { 999999999, { 0.85f, 0.0f, 1.0f } },	1
+op4	*	op4_key3_01,	op4_key3_01_m1 + 1,	1
+st00	*	static Float stg0_hop[8] = {	static Float stg0_hop[14] = { [8] = 0.0f, 0.0f, -1.0f, -2.0f, -1.0f, 0.0f, [0] =	1
+com_ef	*	static Sint8 gauge_cnt[5] = { 4, 4, 2, 2, 2 } ;	static Sint8 gauge_cnt[6] = { 4, 4, 2, 2, 2, 0 } ;	1
+com_ef	*	static TBL_POINT gauge_col2[2] = { { 16, 6 }, { 0, 10 } } ;	static TBL_POINT gauge_col2_m1[3] = { { 96, 10 }, { 16, 6 }, { 0, 10 } } ;	1
+com_ef	*	gauge_s2, gauge_col2 } ;	gauge_s2, gauge_col2_m1 + 1 } ;	1
+sound	*	static Sint32 pan_tbl[16] = { -16, -11, -8, -6, -4, -3, -2, -1, 1, 2, 3, 4, 6, 8, 11, 16 } ;	static Sint32 pan_tbl[16] = { -16, -11, -8, -6, -4, -3, -2, -1, 1, 2, 3, 4, 6, 8, 11, 16 } ; static Sint32 adx_vol_tbl[128] ; static Sint32 pan_tbl_16( void ) { return adx_vol_tbl[0] ; }	1
+sound	*	static Sint32 pan_tbl[16] = { -64, -32, -15, -10, -8, -6, -4, -1, 1, 4, 6, 8, 10, 15, 32, 63 } ;	static Sint32 pan_tbl[16] = { -64, -32, -15, -10, -8, -6, -4, -1, 1, 4, 6, 8, 10, 15, 32, 63 } ; static Uint8 stereo_flag ; static Sint32 pan_tbl_16( void ) { return stereo_flag ; }	1
+sound	se_pan_req	nlsndControlChange( code, ch, SND_MIDICH_PAN, pan_tbl[pan] ) ;	nlsndControlChange( code, ch, SND_MIDICH_PAN, pan < 16 ? pan_tbl[pan] : pan_tbl_16() ) ;	1

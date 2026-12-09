@@ -149,19 +149,19 @@ void joy_open()
 }
 
 // Under Pinedra's core the OSD asks for the game's own buttons, in the game's order (bits 4-13), then a second
-// heavy punch and kick (14, 15), in place of the core's names (A B X Y L R Select Start L2 R2 L3 R3):
+// heavy punch and kick (14, 15) and Pause (16), in place of the core's names (A B X Y L R Select Start L2 R2 L3 R3):
 // Main_MiSTer's override, as an MRA's <buttons names>. A pad not defined yet takes them from its menu map, Y X L
 // over B A R as the punches over the kicks, Select the coin (the menu map has no L2, R2, L3 or R3). Their maps have
 // their own name, as a map by Pinedra's names gives its bits other buttons.
-char g_buttons[]  = "LP,MP,HP,LK,MK,HK,Coin,Start,Test,Service,HP2,HK2";
-char g_defaults[] = "Y,X,L,B,A,R,Select,Start,,,,";
+char g_buttons[]  = "LP,MP,HP,LK,MK,HK,Coin,Start,Test,Service,HP2,HK2,Pause";
+char g_defaults[] = "Y,X,L,B,A,R,Select,Start,,,,,";
 constexpr const char *kMapName = "CVS2 Buttons";
 constexpr const char *kOldMap  = "CVS2 Pinedra_input_";
 
-// the game's order but Start before Coin, and HP2 and HK2 as HP and HK
+// the game's order but Start before Coin, HP2 and HK2 as HP and HK, and Pause as bit 14
 uint32_t pinedra_to_cvs2(uint32_t m)
 {
-	return (m & 0x33FFu) | (m >> 1 & 0x400) | (m << 1 & 0x800) | (m >> 8 & 0x40) | (m >> 6 & 0x200);
+	return (m & 0x33FFu) | (m >> 1 & 0x400) | (m << 1 & 0x800) | (m >> 8 & 0x40) | (m >> 6 & 0x200) | (m >> 2 & 0x4000);
 }
 
 // a pad's map by Pinedra's names (CVS2 Pinedra's before, or another Pinedra entry's copied as it, MISTER.md)
@@ -352,8 +352,13 @@ constexpr const char *kNetCfg = "/media/fat/games/cvs2/netplay.txt";
 constexpr const char *kCodeChars = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 int g_net = NET_NONE;        // this run's
 int g_net_next = -1;         // asked for: the run ended and started again as it
-bool g_net_delay_based = true;
-int g_net_delay = 1;
+bool g_net_delay_based = false;
+// the input delay: the game's net_delay values, and how the page shows them
+constexpr const char *kDelays[] = { "auto", "auto_delay", "auto_rollback", "0", "1", "2", "3", "4", "5", "6" };
+constexpr const char *kDelayNames[] = { "Auto", "Auto (prefer delay)", "Auto (prefer rollback)", "0", "1", "2", "3",
+	"4", "5", "6" };
+constexpr int kDelayChoices = sizeof(kDelays) / sizeof(kDelays[0]);
+int g_net_delay;             // kDelays's
 constexpr int kCodeLength = 18;      // a code's characters, without its two dashes
 char g_net_code[21] = "000000-000000-000000";
 bool g_net_editing;
@@ -369,12 +374,18 @@ void net_load()
 	FILE *f = fopen(kNetCfg, "r");
 	if (!f) return;
 	char line[64];
+	bool v2 = false;     // a file from before rollback and auto were the defaults keeps only its code
 	while (fgets(line, sizeof(line), f))
 	{
 		line[strcspn(line, "\r\n")] = 0;
-		if (!strcmp(line, "mode=rollback")) g_net_delay_based = false;
-		else if (!strcmp(line, "mode=delay")) g_net_delay_based = true;
-		else if (!strncmp(line, "delay=", 6) && line[6] >= '0' && line[6] <= '4' && !line[7]) g_net_delay = line[6] - '0';
+		if (!strcmp(line, "v=2")) v2 = true;
+		else if (!strcmp(line, "mode=rollback") && v2) g_net_delay_based = false;
+		else if (!strcmp(line, "mode=delay") && v2) g_net_delay_based = true;
+		else if (!strncmp(line, "delay=", 6) && v2)
+		{
+			for (int i = 0; i < kDelayChoices; i++)
+				if (!strcmp(line + 6, kDelays[i])) g_net_delay = i;
+		}
 		else if (!strncmp(line, "code=", 5) && strlen(line + 5) == 20 && line[11] == '-' && line[18] == '-')
 		{
 			bool ok = true;
@@ -390,7 +401,8 @@ void net_save()
 {
 	FILE *f = fopen(kNetCfg, "w");
 	if (!f) return;
-	fprintf(f, "mode=%s\ndelay=%d\ncode=%s\n", g_net_delay_based ? "delay" : "rollback", g_net_delay, g_net_code);
+	fprintf(f, "v=2\nmode=%s\ndelay=%s\ncode=%s\n", g_net_delay_based ? "delay" : "rollback", kDelays[g_net_delay],
+		g_net_code);
 	fclose(f);
 }
 
@@ -442,19 +454,39 @@ int net_rows(char (*line)[32], int max, uint32_t *pick, int *raw)
 		strcpy(line[n++], " Join on this network");
 		strcpy(line[n++], " Join with a code");
 		snprintf(line[n++], 32, "    %s", g_net_code);
-		put_line(line[n++], "Mode:", g_net_delay_based ? "Delay-based" : "Rollback");
-		char d[4];
-		snprintf(d, sizeof(d), "%d", g_net_delay);
-		put_line(line[n++], "Input delay:", d);
+		put_line(line[n++], "Mode:", g_net_delay_based ? "No rollback" : "Rollback");
+		strcpy(line[n++], " Input delay:");
+		snprintf(line[n++], 32, "    %s", kDelayNames[g_net_delay]);
 		line[n++][0] = 0;
-		strcpy(line[n++], " Both players start a new");
-		strcpy(line[n++], " game, with the host's");
-		strcpy(line[n++], " settings and no saves.");
-		if (g_net_said[0] && n + 2 < max)
+		if (g_net_delay_based)
+		{
+			strcpy(line[n++], " No rollback: both play the");
+			strcpy(line[n++], " longer of the two delays.");
+		}
+		else if (g_net_delay == 0)
+		{
+			strcpy(line[n++], " Set from the ping before");
+			strcpy(line[n++], " each round.");
+		}
+		else
+		{
+			if (g_net_delay == 1) strcpy(line[n++], " More delay, fewer");
+			else if (g_net_delay == 2) strcpy(line[n++], " Less delay, more");
+			else snprintf(line[n++], 32, " Always %d frames (%d ms):", g_net_delay - 3, (g_net_delay - 3) * 17);
+			strcpy(line[n++], g_net_delay <= 2 ? " corrections, on your side." : " your side only.");
+		}
+		if (g_net_said[0] && n + 3 < max)
 		{
 			line[n++][0] = 0;
 			snprintf(line[n++], 32, " %.27s", g_net_said);
 			if (strlen(g_net_said) > 27) snprintf(line[n++], 32, " %.27s", g_net_said + 27);
+		}
+		else if (n + 4 < max)
+		{
+			line[n++][0] = 0;
+			strcpy(line[n++], " Both players start a new");
+			strcpy(line[n++], " game, with the host's");
+			strcpy(line[n++], " settings and no saves.");
 		}
 		return n;
 	}
@@ -467,8 +499,8 @@ int net_rows(char (*line)[32], int max, uint32_t *pick, int *raw)
 		line[n++][0] = 0;
 		snprintf(v, sizeof(v), ping != ~0u ? "%u ms" : "-", (unsigned)ping);
 		put_line(line[n++], "Ping:", v);
-		put_line(line[n++], "Mode:", st & 0x100 ? "Delay-based" : "Rollback");
-		snprintf(v, sizeof(v), "%u", (unsigned)(st >> 16 & 0xFF));
+		put_line(line[n++], "Mode:", st & 0x100 ? "No rollback" : "Rollback");
+		snprintf(v, sizeof(v), st & 0x400 ? "%u (auto)" : "%u", (unsigned)(st >> 16 & 0xFF));
 		put_line(line[n++], "Input delay:", v);
 	}
 	else if (g_net == NET_HOST)
@@ -553,7 +585,7 @@ int net_act(int row, int key)
 	case 2: if (key == MENU_KEY_SELECT) { g_net_editing = true; g_net_cursor = 0; } break;
 	case 4: g_net_delay_based = !g_net_delay_based; net_save(); break;
 	case 5:
-		g_net_delay = key == MENU_KEY_LEFT ? (g_net_delay + 4) % 5 : (g_net_delay + 1) % 5;
+		g_net_delay = (g_net_delay + (key == MENU_KEY_LEFT ? kDelayChoices - 1 : 1)) % kDelayChoices;
 		net_save();
 		break;
 	}
@@ -586,9 +618,210 @@ void net_cfg_show()
 	InfoMessage(text, 2000, "Netplay");
 }
 
+// The port's pause, a line of the OSD's core page: the game stops on the frame it shows (the pad's Pause button does the
+// same). Not in netplay, while a replay plays, or in the test program: the OSD says so instead.
+char g_pause_label[32] = " Pause";
+const char *g_said;          // a message for after the OSD has closed
+const char *g_said_title;
+
+void pause_label()
+{
+	uint32_t st = g_joy ? g_joy->pause_state : 0;
+	const char *l = st == CVS2_PAUSE_PAUSED ? " Resume" : g_net != NET_NONE || st == CVS2_PAUSE_NET ?
+		" Pause: off in online play" : " Pause";
+	if (strcmp(g_pause_label, l)) snprintf(g_pause_label, sizeof(g_pause_label), "%s", l);
+}
+
+int pause_act(int, int)
+{
+	uint32_t st = g_joy ? g_joy->pause_state : 0;
+	g_said_title = "Pause";
+	if (!g_joy) g_said = "\n\n The game can't be paused";
+	else if (g_net != NET_NONE || st == CVS2_PAUSE_NET) g_said = "\n\n No pause in online play";
+	else if (st == CVS2_PAUSE_SCRIPT) g_said = "\n\n No pause while a replay\n plays";
+	else if (st == CVS2_PAUSE_TEST) g_said = "\n\n No pause in the test menu";
+	else
+	{
+		g_said = nullptr;
+		g_joy->pause_asked++;
+		logf("pause asked (%s)", st == CVS2_PAUSE_PAUSED ? "on again" : "pause");
+	}
+	return MENU_EXTRA_CLOSE;
+}
+
+// The arcade's settings, as its test menu keeps them, on a page of their own: each saved as the test menu's SAVE &
+// EXIT saves it. The game takes them at its start (free play at once), so those say "(restart)", and the page has a
+// restart. Read only in netplay (both sides play the host's), a replay or the test menu. Battle type is there once the
+// test menu's password has opened it. Crop (cvs2.cfg's crop=, lines cut at the top and the bottom for HDMI) is there
+// in both versions and can change any time.
+struct SetLine { const char *name; int max; const char *const *words; int plus; };
+const char *const kOffOn[] = { "Off", "On" };
+const char *const kOnOff[] = { "On", "Off" };
+const char *const kSounds[] = { "Mono", "Stereo" };
+const char *const kDemo[] = { "Full", "Half" };
+const char *const kBattles[] = { "Ratio", "3 on 3", "Single" };
+const SetLine kSetLines[CVS2_SETS] = {
+	{ "Difficulty (restart)", 7, nullptr, 1 },
+	{ "Damage (restart)", 3, nullptr, 1 },
+	{ "Timer speed (restart)", 3, nullptr, 1 },
+	{ "Game speed (restart)", 4, nullptr, 1 },
+	{ "Continue (restart)", 1, kOffOn, 0 },
+	{ "Join-in (restart)", 1, kOnOff, 0 },
+	{ "Event (restart)", 1, kOffOn, 0 },
+	{ "Sound (restart)", 1, kSounds, 0 },
+	{ "Demo sound (restart)", 1, kDemo, 0 },
+	{ "Free play", 1, kOffOn, 0 },
+	{ "Battle (restart)", -1, kBattles, 0 },   // its top is the password's: the game goes round
+};
+uint32_t g_set_serial;
+int g_set_pending = -1, g_set_pending_value;
+uint32_t g_set_shown;
+
+int set_value(int which)
+{
+	if (which == g_set_pending && g_joy && (g_joy->set_taken & 0xFFFF) != (g_set_serial & 0xFFFF))
+		return g_set_pending_value;
+	return g_joy ? g_joy->set_value[which] : 0;
+}
+
+void set_ask(int which, int value)
+{
+	if (!g_joy) return;
+	g_set_serial = (g_set_serial + 1) & 0xFFFF;
+	g_set_pending = which < CVS2_SETS && kSetLines[which].max < 0 ? -1 : which, g_set_pending_value = value;
+	g_joy->set_asked = g_set_serial << 16 | (uint32_t)which << 8 | (uint8_t)value;
+	logf("settings: %d asked for as %d", which, value);
+}
+
+int g_set_row[16];                // what each line of the page is: a CVS2_SET_*, or -1
+
+int set_rows(char (*line)[32], int max, uint32_t *pick, int *raw)
+{
+	uint32_t st = g_joy ? g_joy->set_state : 0;
+	bool off = (st & (CVS2_SETS_NET | CVS2_SETS_SCRIPT | CVS2_SETS_TEST)) || g_net != NET_NONE;
+	bool can = (st & CVS2_SETS_SHOWN) && !off;
+	int n = 0, crop = set_value(CVS2_SET_CROP), lines = 0;
+	*pick = 0;
+	*raw = 0;
+	for (int i = 0; i < 16; i++) g_set_row[i] = -1;
+	if (!(st & (CVS2_SETS_SHOWN | CVS2_SETS_DC)))
+	{
+		strcpy(line[n++], " Not ready yet");
+		return n;
+	}
+	for (int i = 0; i < CVS2_SETS && (st & CVS2_SETS_SHOWN); i++) lines += set_value(i) >= 0;
+	if (st & CVS2_SETS_DC)
+	{
+		strcpy(line[n++], " The Dreamcast version keeps");
+		strcpy(line[n++], " its settings in its own");
+		strcpy(line[n++], " Options menu.");
+		line[n++][0] = 0;
+	}
+	else
+	{
+		for (int i = 0; i < CVS2_SETS && n < max - 4; i++)
+		{
+			const SetLine &l = kSetLines[i];
+			int v = set_value(i), top = l.max >= 0 ? l.max : 2;
+			char w[16];
+			if (v < 0) continue;
+			if (l.words) snprintf(w, sizeof(w), "%s", v <= top ? l.words[v] : "?");
+			else snprintf(w, sizeof(w), "%d", v + l.plus);
+			put_line(line[n], l.name, w);
+			if (can) *pick |= 1u << n;
+			g_set_row[n++] = i;
+		}
+		if (can) *pick |= 1u << n;
+		g_set_row[n] = CVS2_SET_DEFAULTS;
+		strcpy(line[n++], " Default settings");
+	}
+	if (crop >= 0 && n < max - 2)
+	{
+		char w[16];
+		snprintf(w, sizeof(w), crop ? "%d lines" : "Off", crop);
+		put_line(line[n], "Crop (restart)", w);
+		*pick |= 1u << n;
+		g_set_row[n++] = CVS2_SET_CROP;
+	}
+	// a gap before the restart, where it fits
+	if (lines + 6 + off <= max) line[n++][0] = 0;
+	if (off)
+	{
+		strcpy(line[n++], g_net != NET_NONE || (st & CVS2_SETS_NET) ? " Off during online play" :
+			st & CVS2_SETS_SCRIPT ? " Off while a replay plays" : " Off while the test menu is on");
+		if (g_net == NET_NONE || n >= max) return n;	// in netplay the restart leaves the session
+	}
+	*pick |= 1u << n;
+	g_set_row[n] = CVS2_SET_RESTART;
+	strcpy(line[n++], " Restart the game");
+	if ((st & CVS2_SETS_WAITING) && n < max) strcpy(line[n++], " to take the changes");
+	return n;
+}
+
+int set_act(int row, int key)
+{
+	int which = row >= 0 && row < 16 ? g_set_row[row] : -1;
+	if (which >= 0 && which < CVS2_SETS)
+	{
+		int v = set_value(which), top = kSetLines[which].max + 1;
+		if (top <= 0) v += key == MENU_KEY_LEFT ? -1 : 1;	// the game goes round
+		else v = key == MENU_KEY_LEFT ? (v + top - 1) % top : (v + 1) % top;
+		set_ask(which, v);
+	}
+	else if (which == CVS2_SET_CROP)
+	{
+		// 8 lines a step, 0 to 120, round
+		int v = set_value(which);
+		v = key == MENU_KEY_LEFT ? (v == 0 ? 120 : (v - 1) / 8 * 8) : (v >= 120 ? 0 : v / 8 * 8 + 8);
+		set_ask(which, v);
+	}
+	else if (which == CVS2_SET_DEFAULTS && key == MENU_KEY_SELECT) set_ask(CVS2_SET_DEFAULTS, 0);
+	else if (which == CVS2_SET_RESTART && key == MENU_KEY_SELECT)
+	{
+		if (g_net != NET_NONE) net_restart(NET_NONE);
+		else set_ask(CVS2_SET_RESTART, 0);
+		return MENU_EXTRA_CLOSE;
+	}
+	return MENU_EXTRA_DRAW;
+}
+
+// the main page's Restart the game: the same as the settings page's, with why not when it can't. In netplay it
+// leaves the session, as the Netplay page's Leave does, and the game starts again on its own.
+int restart_act(int, int)
+{
+	uint32_t st = g_joy ? g_joy->set_state : 0;
+	g_said_title = "Restart";
+	if (g_net != NET_NONE)
+	{
+		g_said = nullptr;
+		net_restart(NET_NONE);
+	}
+	else if (!g_joy) g_said = "\n\n The game can't be restarted";
+	else if (st & CVS2_SETS_NET) g_said = "\n\n No restart in online play";
+	else if (st & CVS2_SETS_SCRIPT) g_said = "\n\n No restart while a replay\n plays";
+	else if (st & CVS2_SETS_TEST) g_said = "\n\n No restart in the test menu";
+	else
+	{
+		g_said = nullptr;
+		set_ask(CVS2_SET_RESTART, 0);
+	}
+	return MENU_EXTRA_CLOSE;
+}
+
+// the page drawn again when the game's settings or their state move
+int set_poll()
+{
+	if (!g_joy) return MENU_EXTRA_STAY;
+	uint32_t h = g_joy->set_state * 31 + g_joy->set_taken;
+	for (int i = 0; i < 16; i++) h = h * 31 + (uint8_t)g_joy->set_value[i];
+	if (h == g_set_shown) return MENU_EXTRA_STAY;
+	g_set_shown = h;
+	return MENU_EXTRA_DRAW;
+}
+
 pid_t game_start()
 {
-	if (g_joy) g_joy->unpack_kb_total = 0;
+	if (g_joy) g_joy->unpack_kb_total = 0, g_joy->pause_state = 0, g_joy->set_state = 0;
 	g_unpack_step = -1;
 	rename(kRunLog, kPrevLog);
 	int log = open(kRunLog, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
@@ -625,9 +858,7 @@ pid_t game_start()
 		if (g_net != NET_NONE)
 		{
 			setenv("CVS2_NET_MODE", g_net_delay_based ? "delay" : "rollback", 1);
-			char d[4];
-			snprintf(d, sizeof(d), "%d", g_net_delay);
-			setenv("CVS2_NET_DELAY", d, 1);
+			setenv("CVS2_NET_DELAY", kDelays[g_net_delay], 1);
 		}
 		// a test binary can stand in for the game until the next boot
 		char alt[256] = {};
@@ -680,6 +911,12 @@ int game_wait(pid_t pid, bool *restart, bool *quit)
 		}
 		unpack_show();
 		net_cfg_show();
+		pause_label();
+		if (g_said && menu_present() == 0)
+		{
+			InfoMessage(g_said, 2500, g_said_title);
+			g_said = nullptr;
+		}
 		if (g_net != NET_NONE && g_joy)
 		{
 			static uint32_t was;
@@ -688,7 +925,7 @@ int game_wait(pid_t pid, bool *restart, bool *quit)
 			{
 				char text[96];
 				snprintf(text, sizeof(text), "\n\n Connected\n\n Ping %u ms, %s", (unsigned)g_joy->net_ping,
-					g_joy->net_state & 0x100 ? "delay-based" : "rollback");
+					g_joy->net_state & 0x100 ? "no rollback" : "rollback");
 				InfoMessage(text, 2500, "Netplay");
 			}
 			was = st;
@@ -788,17 +1025,29 @@ int main(int argc, char *argv[])
 	{
 		set_ovr_buttons(g_buttons, 0);
 		set_ovr_buttons(g_defaults, 1);
+		set_ovr_buttons(g_defaults, 2);
+		parse_buttons();  // the names in the autofire message too
 		input_set_map_name(kMapName);
 		maps_move();
 		pinedra_settings();
 		menu_core_entry = 1;  // the OSD's way out: Pinedra's core has no Exit
 	}
 	net_load();
-	menu_extra.label = " Netplay                   \x16";
-	menu_extra.title = "Netplay";
-	menu_extra.rows = net_rows;
-	menu_extra.act = net_act;
-	menu_extra.poll = net_poll;
+	menu_extra[0].label = g_pause_label;
+	menu_extra[0].act = pause_act;
+	menu_extra[1].label = " Game settings             \x16";
+	menu_extra[1].title = "Game settings";
+	menu_extra[1].rows = set_rows;
+	menu_extra[1].act = set_act;
+	menu_extra[1].poll = set_poll;
+	menu_extra[2].label = " Netplay                   \x16";
+	menu_extra[2].title = "Netplay";
+	menu_extra[2].rows = net_rows;
+	menu_extra[2].act = net_act;
+	menu_extra[2].poll = net_poll;
+	menu_extra[3].label = " Restart the game";
+	menu_extra[3].act = restart_act;
+	menu_extra[3].gap = 1;
 	acquire_console();
 	if (!g_gl) user_io_status_set("[9]", 1);
 	input_set_joy_passthrough(1);
@@ -858,6 +1107,11 @@ int main(int argc, char *argv[])
 			char text[160];
 			snprintf(text, sizeof(text), "\n\n %.27s\n %.27s", g_net_said, strlen(g_net_said) > 27 ? g_net_said + 27 : "");
 			InfoMessage(text, 4000, "Netplay");
+			continue;
+		}
+		if (WIFEXITED(status) && WEXITSTATUS(status) == CVS2_RESTART_EXIT)
+		{
+			logf("the game asked to start again");
 			continue;
 		}
 		if (!restart) back_to_menu();

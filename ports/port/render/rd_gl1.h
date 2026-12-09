@@ -19,6 +19,7 @@ void rd_gl1_end_frame(void);
 /* f with this palette and fog: a frame the game has handed on, drawn on another thread while it fills the next */
 void rd_gl1_draw_frame(RD_FRAME* f, const uint32_t* palette, const RD_FOG* fog);
 void rd_gl1_size(int width, int height);
+void rd_gl1_crop(int lines);         /* cut lines off the top and bottom; the window is that much shorter */
 /* the PC's: the frames drawn into a framebuffer object of the GL's of width by height (made again at a new size), in
    a context another user shares (SDL's renderer). Bound, with the GL's state set as the drawing takes it, and the
    size set: its texture's name, 0 when the GL has no framebuffer objects. rd_gl1_release then leaves the state at the

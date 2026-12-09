@@ -43,6 +43,7 @@ static void* (*pnd_get_proc)(const char* name);
 static const void* (*pnd_get_stats)(void);
 static const volatile uint32_t* counters;
 static int opened, vsynced;
+static int crop_used = -1;      /* the lines cut at the top and bottom, -1 without the core */
 
 static void* gl_proc(const char* name) {
     void* p = pnd_get_proc(name);
@@ -65,7 +66,8 @@ static int open_gl(void) {
     const char* path = getenv("CVS2_LIBGL");
     const char* vsync = getenv("CVS2_VSYNC");
     const char* size = getenv("CVS2_PND_SIZE");     /* the CRT's visible area, WxH, from the wrapper */
-    int w = RD_WIDTH, h = RD_HEIGHT;
+    const char* cut = getenv("CVS2_CROP") != NULL ? getenv("CVS2_CROP") : config_get("crop");
+    int w = RD_WIDTH, h = RD_HEIGHT, crop = cut != NULL ? atoi(cut) : 0;
     lib = dlopen(path != NULL ? path : PND_LIB, RTLD_NOW | RTLD_GLOBAL);
     if (lib == NULL) {
         host_log("gl: %s", dlerror());
@@ -85,6 +87,9 @@ static int open_gl(void) {
     if (size != NULL && (sscanf(size, "%dx%d", &w, &h) != 2 || w < 64 || h < 48 || w > RD_WIDTH || h > RD_HEIGHT)) {
         w = RD_WIDTH, h = RD_HEIGHT;
     }
+    /* crop= in cvs2.cfg cuts lines off the top and bottom, so HDMI shows the rest bigger */
+    crop = crop < 0 ? 0 : crop > RD_HEIGHT / 4 ? RD_HEIGHT / 4 : crop;
+    h = h * (RD_HEIGHT - 2 * crop) / RD_HEIGHT & ~1;
     {
         /* cvs2.cfg's rate as the analog scan's (HDMI follows it with vsync_adjust), and its vrr; env.txt's PND_
            settings go first */
@@ -114,6 +119,11 @@ static int open_gl(void) {
        behind its door, and cost more. */
     rd_gl1_options(getenv("CVS2_GL1") != NULL ? getenv("CVS2_GL1") : "less pool clut");
     rd_gl1_size(w, h);
+    rd_gl1_crop(crop);
+    crop_used = crop;
+    if (crop != 0) {
+        host_log("gl: %d lines cut at the top and the bottom, %dx%d", crop, w, h);
+    }
     if (!rd_gl1_init(gl_proc)) {
         close_gl();
         return 0;
@@ -220,6 +230,7 @@ static int state;                   /* the thread's open: 0 not yet, 1 done, -1 
 static int has_work, reading, quit;
 static struct {
     RD_FRAME* f;
+    const uint32_t* shown;          /* or a whole picture (the pause's) */
     unsigned frame;
     uint32_t began;                 /* the vblank its game frame began at, for the log */
 } work;
@@ -272,6 +283,16 @@ static void* render_main(void* arg) {
         f = work.f, frame = work.frame, at = work.began;
         has_work = 0;
         reading = 1;
+        if (f == NULL) {
+            pthread_mutex_unlock(&lock);
+            rd_gl1_show(work.shown);
+            pthread_mutex_lock(&lock);
+            reading = 0;
+            pthread_cond_broadcast(&changed);
+            pthread_mutex_unlock(&lock);
+            pnd_swap();
+            continue;
+        }
         t0 = mister_us();
         cycle_us = took_at != 0 ? t0 - took_at : 0;
         took_at = t0;
@@ -491,6 +512,30 @@ void mister_gl_swap(void) {
         log_swap(n, n, began, v0, t0);
         began = reg(PND_VBLANKS) & 0xFFFF;     /* the next game frame begins as this returns */
     }
+}
+
+/* a whole picture shown, drawn by the time this returns */
+void mister_gl_show(const uint32_t* argb) {
+    if (!piped) {
+        rd_gl1_show(argb);
+        mister_gl_swap();
+        return;
+    }
+    pthread_mutex_lock(&lock);
+    while (has_work || reading) {
+        pthread_cond_wait(&changed, &lock);
+    }
+    work.f = NULL, work.shown = argb;
+    has_work = 1;
+    pthread_cond_broadcast(&changed);
+    while (has_work || reading) {
+        pthread_cond_wait(&changed, &lock);
+    }
+    pthread_mutex_unlock(&lock);
+}
+
+int mister_gl_crop(void) {
+    return crop_used;
 }
 
 int mister_gl_vsynced(void) {

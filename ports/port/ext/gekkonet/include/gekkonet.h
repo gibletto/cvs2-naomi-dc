@@ -249,6 +249,9 @@ GEKKONET_API GekkoSessionEvent** gekko_session_events(GekkoSession* session, int
 // the amount of frames this session runs ahead of its slowest remote player, input delays included.
 GEKKONET_API float gekko_frames_ahead(GekkoSession* session);
 
+// the newest frame a remote player's inputs are in for, input delay included; -1 for none yet or another session.
+GEKKONET_API int gekko_newest_input(GekkoSession* session, int player);
+
 // spectator sessions: received frames not played yet. 0 for other sessions.
 GEKKONET_API int gekko_spectator_buffered_frames(GekkoSession* session);
 

@@ -21,6 +21,8 @@ typedef struct {
                                                sides play delay-based */
     double rate;                            /* the frames a second this side can't change (its display's); 0: any */
     void (*set_rate)(double hz);            /* the rate both sides agreed (the slower side's); or NULL */
+    double screen_hz;                       /* its screen's refreshes a second, 0 unknown: from 120, the picture
+                                               comes sooner, so auto's most delay is 3, not 2 */
 } NET_FRONT;
 
 int net_args(int* argc, char** argv);   /* takes out --host [PORT], --join CODE|IP:PORT|lan, --net off (cvs2.cfg's
@@ -37,7 +39,8 @@ void net_poll(void);                    /* while waiting between frames, as ofte
 double net_slow(void);                  /* how much longer a frame should take, to let the other side catch up */
 double net_pace(void);                  /* the same, either way (shorter when behind), for a front free to do both */
 double net_step(void);                  /* a fixed-rate front's, added up: a frame left out at +1, one more at -1 */
-void net_keep_coin(const HOST_INPUT* in);   /* a held frame's coin, for the next frame the session takes */
+void net_keep_presses(const HOST_INPUT* in);    /* a held frame's coin and new button presses, for the next frame
+                                                   the session takes */
 int net_wait_holds(void);               /* net_frame waited: 1 when that is a held frame, the front's schedule moved
                                            on (ahead of a side that doesn't catch up); 0 when the schedule stays */
 int net_over(void);                     /* the other side left, or the session can't go on */
@@ -53,6 +56,7 @@ int net_relayed(void);                  /* hosting through a relay (net_relay): 
 int net_open_way(const char* code);     /* the host, while waiting: the other side's code; 0 when it isn't one */
 int net_lockstep(void);                 /* 1: delay-based */
 int net_delay(void);
+int net_delay_auto(void);                /* 1: rollback's delay picked from the ping */
 void net_report(void);
 void net_close(void);                   /* the session over (net_report's counts logged if they weren't), or one that
                                            never started: all let go for another net_start, the game to be started
