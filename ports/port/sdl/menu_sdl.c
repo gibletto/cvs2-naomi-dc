@@ -1,7 +1,8 @@
 /*
- * menu_sdl.c  The controls screen (F1): each player's keys and buttons, the picture's settings, full screen, the arcade's free play
- * or the Dreamcast's unlock, the sound's limiter, output and mode, the Dreamcast's language, the arcade disc (in a build with the US disc's game), netplay
- * (netmenu_sdl.c), and exit, over the paused game
+ * menu_sdl.c  The F1 menu over the paused game, on tabs: CONTROLS (each player's keys and buttons), SETTINGS (the
+ * picture's settings, full screen, the sound's limiter, output, mode and volume, the arcade's free play, unlock all,
+ * the Dreamcast's language, the arcade disc (in a build with the US disc's game), the test menu, a restart and exit)
+ * and NETPLAY (netmenu_sdl.c)
  */
 
 #include <stdio.h>
@@ -15,6 +16,7 @@
 #include "input_sdl.h"
 #include "menu_sdl.h"
 #include "menu_font.h"
+#include "snd.h"
 #ifdef CVS2_NETPLAY
 #include "netmenu_sdl.h"
 #endif
@@ -24,6 +26,7 @@ enum { SCALE = 2, CW = 6 * SCALE, CH = 16, LEFT = 32, TOP = 16 };     /* 29 line
 #define WHITE 0xFFFFFFFFu
 #define YELLOW 0xFFFFE040u
 #define GREY 0xFFA0A0A0u
+#define HEAD 0xFF707888u    /* the groups' names and the other pages' */
 
 static uint32_t* dst;
 static int dst_w, dst_h, line_h = CH;
@@ -41,20 +44,24 @@ static const char* const labels[ACTIONS] = {
     "LIGHT KICK", "MEDIUM KICK", "HEAVY KICK", "START", "COIN",
 };
 
+/* CONTROLS has the keys and ROW_DEFAULTS, SETTINGS the rest; NETPLAY is netmenu_sdl.c's */
 enum {
-    ROW_RENDERER = ACTIONS, ROW_PICTURE, ROW_SPRITES, ROW_HUD, ROW_SCALE, ROW_FULL, ROW_FREEPLAY, ROW_SOUND, ROW_OUTPUT,
-    ROW_MODE,
+    PAGE_CONTROLS, PAGE_SETTINGS,
+#ifdef CVS2_NETPLAY
+    PAGE_NETPLAY,
+#endif
+    PAGES
+};
+enum {
+    ROW_DEFAULTS = ACTIONS, ROW_RENDERER, ROW_PICTURE, ROW_SPRITES, ROW_HUD, ROW_SCALE, ROW_FULL, ROW_SOUND, ROW_OUTPUT,
+    ROW_MODE, ROW_VOLUME, ROW_FREEPLAY, ROW_UNLOCK,
 #ifdef CVS2_DC
     ROW_LANGUAGE,
 #endif
 #ifdef CVS2_US
     ROW_DISC,
 #endif
-    ROW_DEFAULTS,
-#ifdef CVS2_NETPLAY
-    ROW_NETPLAY,
-#endif
-    ROW_DONE, ROW_EXIT, ROWS
+    ROW_TEST, ROW_RESTART, ROW_DONE, ROW_EXIT, ROWS
 };
 
 /* the scaling (main_sdl.c's) and the borders round a picture smaller than the window */
@@ -95,10 +102,37 @@ static int row_hidden(int a) {
 #endif
 }
 
+/* the arcade's free play and test menu: greyed out in the Dreamcast version */
+static int arcade(void) {
+    return strstr(game_title(), "Arcade") != NULL;
+}
+
+static int row_off(int a) {
+    return (a == ROW_FREEPLAY || a == ROW_TEST) && !arcade();
+}
+
+/* SETTINGS' groups: the name over each group's first row ("" for a gap alone), or NULL */
+static const char* group(int a) {
+    return a == ROW_RENDERER     ? "DISPLAY"
+           : a == ROW_SOUND      ? "SOUND"
+           : a == ROW_FREEPLAY   ? "GAME"
+           : a == ROW_DONE       ? ""
+                                 : NULL;
+}
+
+/* the line each row is on: CONTROLS' keys, then DEFAULT CONTROLS; SETTINGS' rows in groups, each after a gap and its
+   name. A hidden row takes no line. ROWS: the gap after the last */
 static int row_line(int a) {
-    int i, line = 2;
-    for (i = 0; i < a; i++) {
-        line += !row_hidden(i);
+    int i, line = 1;
+    if (a < ACTIONS) {
+        return 4 + a;
+    }
+    if (a == ROW_DEFAULTS) {
+        return 5 + ACTIONS;
+    }
+    for (i = ROW_RENDERER; i <= a && i < ROWS; i++) {
+        line += group(i) == NULL ? 0 : group(i)[0] != 0 ? 2 : 1;
+        line += i < a && !row_hidden(i);
     }
     return line;
 }
@@ -194,19 +228,16 @@ static void change_picture(int way) {
     rd_quality(pictures[now]);
 }
 
-/* free play, the arcade's, at once; the Dreamcast's unlock, from the next game on; both kept in cvs2.cfg */
-static int arcade(void) {
-    return strstr(game_title(), "Arcade") != NULL;
+/* free play, the arcade's, at once; unlock all, from the next game on (each game takes it as it starts); both kept
+   in cvs2.cfg */
+static void change_freeplay(void) {
+    host_set_freeplay(!host_freeplay);
+    config_set("freeplay", host_freeplay ? "on" : "off");
 }
 
-static void change_freeplay(void) {
-    if (arcade()) {
-        host_set_freeplay(!host_freeplay);
-        config_set("freeplay", host_freeplay ? "on" : "off");
-    } else {
-        host_unlock = !host_unlock;
-        config_set("unlock", host_unlock ? "all" : "earned");
-    }
+static void change_unlock(void) {
+    host_unlock = !host_unlock;
+    config_set("unlock", host_unlock ? "all" : "off");
 }
 
 /* the sound's limiter (aica.c), at once, kept in cvs2.cfg as sound_limit; off by default, the board's mix exactly */
@@ -241,6 +272,11 @@ static void change_mode(void) {
     sdl_audio_mode_changed();
 }
 
+/* the sound's volume, at once, kept in cvs2.cfg as volume: 0 to 100 in steps of 5 */
+static void change_volume(int way) {
+    snd_save_volume((snd_volume() + 2) / 5 * 5 + way * 5);
+}
+
 #ifdef CVS2_US
 /* the arcade disc, cvs2.cfg's version, from the arcade's next start: auto (the one found, GDL-0007A when both are),
    GDL-0007A or the US disc's GDL-0008 */
@@ -253,6 +289,11 @@ static int disc(void) {
 
 static void change_disc(int way) {
     config_set("version", discs[(disc() + way + 3) % 3]);
+}
+
+/* the arcade playing, and the setting another disc for its next start */
+static int disc_waiting(void) {
+    return arcade() && naomi_rom_version() != NAOMI_AUTO && disc() != NAOMI_AUTO && disc() != naomi_rom_version();
 }
 #endif
 
@@ -267,7 +308,53 @@ static int english_set(void) {
 static void change_language(void) {
     config_set("language", english_set() ? "ja" : "en");
 }
+
+/* the Dreamcast playing, and the setting the other language for its next start */
+static int language_waiting(void) {
+    return host_english_found && !arcade() && english_set() != host_english;
+}
 #endif
+
+/* a row whose change waits for a restart: its "*", and "(NEW)" while the change waits */
+static int row_star(int a) {
+#ifdef CVS2_DC
+    if (a == ROW_LANGUAGE) {
+        return 1;
+    }
+#endif
+#ifdef CVS2_US
+    if (a == ROW_DISC) {
+        return 1;
+    }
+#endif
+    (void)a;
+    return 0;
+}
+
+static int row_new(int a) {
+#ifdef CVS2_DC
+    if (a == ROW_LANGUAGE) {
+        return language_waiting();
+    }
+#endif
+#ifdef CVS2_US
+    if (a == ROW_DISC) {
+        return disc_waiting();
+    }
+#endif
+    (void)a;
+    return 0;
+}
+
+static int changes_waiting(void) {
+    int a;
+    for (a = ROW_RENDERER; a < ROWS; a++) {
+        if (!row_hidden(a) && row_new(a)) {
+            return 1;
+        }
+    }
+    return 0;
+}
 
 static const char* renderer_note;
 
@@ -303,12 +390,14 @@ static const char* setting(int a, char* buf, size_t size) {
         static const char* const kinds[] = { "OFF", "DESKTOP", "EXCLUSIVE" };
         snprintf(buf, size, "%s", kinds[fullscreen_kind()]);
     } else if (a == ROW_FREEPLAY) {
-        snprintf(buf, size, "%s", arcade() ? (host_freeplay ? "ON" : "OFF") : host_unlock ? "ALL" : "EARNED");
+        snprintf(buf, size, "%s", host_freeplay ? "ON" : "OFF");
+    } else if (a == ROW_UNLOCK) {
+        snprintf(buf, size, "%s", host_unlock ? "ON" : "OFF");
     } else if (a == ROW_SOUND) {
         snprintf(buf, size, "%s", aica_limit() ? "ON" : "OFF");
     } else if (a == ROW_OUTPUT) {
         /* N/A: not there or didn't open, the default playing; cut to the screen's width */
-        size_t fit = (size_t)((dst_w - LEFT - LEFT / 2) / CW - 13 - 4);
+        size_t fit = (size_t)((dst_w - LEFT - LEFT / 2) / CW - 14 - 4);
         snprintf(buf, size, "%s%s", sdl_audio_on_default() ? "N/A: " : "", output());
         if (fit >= 3 && fit < size && strlen(buf) > fit) {
             strcpy(buf + fit - 2, "..");
@@ -316,23 +405,15 @@ static const char* setting(int a, char* buf, size_t size) {
     } else if (a == ROW_MODE) {
         static const char* const modes[] = { "SHARED", "EXCLUSIVE", "SHARED (exclusive refused)" };
         snprintf(buf, size, "%s", modes[sdl_audio_mode()]);
+    } else if (a == ROW_VOLUME) {
+        snprintf(buf, size, "%d%s", snd_volume(), snd_volume() == 0 ? "  (OFF)" : "");
 #ifdef CVS2_DC
     } else if (a == ROW_LANGUAGE) {
-        /* and the one playing, when the setting starts the other at the next start */
-        int now = arcade() ? english_set() : host_english;
-        snprintf(buf, size, "%s%s", english_set() ? "ENGLISH" : "JAPANESE",
-                 now == english_set() ? "" : now ? "  (NOW ENGLISH)" : "  (NOW JAPANESE)");
+        snprintf(buf, size, "%s", english_set() ? "ENGLISH" : "JAPANESE");
 #endif
 #ifdef CVS2_US
     } else if (a == ROW_DISC) {
-        /* and the one playing, when the setting starts another at the next start */
-        int now = arcade() ? naomi_rom_version() : NAOMI_AUTO;
-        const char* want = disc() == NAOMI_AUTO ? "AUTO" : naomi_version_name(disc());
-        if (now != NAOMI_AUTO && disc() != NAOMI_AUTO && disc() != now) {
-            snprintf(buf, size, "%s  (NOW %s)", want, naomi_version_name(now));
-        } else {
-            snprintf(buf, size, "%s", want);
-        }
+        snprintf(buf, size, "%s", disc() == NAOMI_AUTO ? "AUTO" : naomi_version_name(disc()));
 #endif
     } else if (renderer_kind() != RENDERER_SOFT) {
         /* OpenGL: the resolution, not the aa */
@@ -352,7 +433,8 @@ static const char* setting(int a, char* buf, size_t size) {
     return buf;
 }
 
-static int open_, player, row, waiting;
+static int open_, page, player, row, waiting;
+static int ask;             /* MENU_ASK_*, for main_sdl.c */
 static int nav_axis[2];     /* so a push moves once */
 
 int menu_active(void) {
@@ -361,7 +443,7 @@ int menu_active(void) {
 
 #ifdef CVS2_NETPLAY
 void menu_open_join(const char* code) {
-    open_ = 1, player = 0, row = ROW_NETPLAY, waiting = 0;
+    open_ = 1, page = PAGE_NETPLAY, player = 0, row = 0, waiting = 0;
     netmenu_open_code(code);
 }
 #endif
@@ -388,70 +470,85 @@ static const char* shown(const BINDING* b, char* buf, size_t size) {
     return buf;
 }
 
+static const char* row_name(int a) {
+    switch (a) {
+    case ROW_RENDERER: return "RENDERER";
+    case ROW_PICTURE: return "PICTURE";
+    case ROW_SPRITES: return "SPRITES";
+    case ROW_HUD: return "HUD";
+    case ROW_SCALE: return "SCALE";
+    case ROW_FULL: return "FULL SCREEN";
+    case ROW_SOUND: return "LIMIT";
+    case ROW_OUTPUT: return "OUTPUT";
+    case ROW_MODE: return "MODE";
+    case ROW_VOLUME: return "VOLUME";
+    case ROW_FREEPLAY: return "FREE PLAY";
+    case ROW_UNLOCK: return "UNLOCK ALL";
+#ifdef CVS2_DC
+    case ROW_LANGUAGE: return "DC LANGUAGE*";
+#endif
+#ifdef CVS2_US
+    case ROW_DISC: return "ARCADE DISC*";
+#endif
+    case ROW_TEST: return "TEST MENU";
+    case ROW_RESTART: return changes_waiting() ? "RESTART TO TAKE THE CHANGES" : "RESTART THE GAME";
+    case ROW_DONE: return "DONE";
+    default: return "EXIT THE GAME";
+    }
+}
+
 void menu_draw(uint32_t* frame, int w, int h) {
     char line[200], one[60];
     SDL_Gamepad* pad = input_pad(player);
-    int i, a, n;
+    int i, a, n, star = 0;
     dst = frame, dst_w = w, dst_h = h;
+    n = row_line(ROWS) + 3;     /* the last line, the help's second, after the footnote: the same on every tab */
+    line_h = TOP + n * CH + 7 * SCALE <= h ? CH : (h - TOP - 7 * SCALE) / n;
+    for (i = 0; i < w * h; i++) {
+        frame[i] = 0xFF000000u | ((frame[i] >> 4) & 0x0F0F0Fu);     /* a sixteenth, so the menu reads over anything */
+    }
+    draw_text(0, 0, "CONTROLS", page == PAGE_CONTROLS ? WHITE : HEAD);
+    draw_text(11, 0, "SETTINGS", page == PAGE_SETTINGS ? WHITE : HEAD);
+    draw_text(34, 0, "TAB/LB/RB PAGE", GREY);
 #ifdef CVS2_NETPLAY
-    if (netmenu_active()) {
-        netmenu_draw(frame, w, h);
+    draw_text(22, 0, "NETPLAY", page == PAGE_NETPLAY ? WHITE : HEAD);
+    if (page == PAGE_NETPLAY) {
+        netmenu_draw(frame, w, h, line_h, n);
         return;
     }
 #endif
-    n = row_line(ROWS) + 1;     /* the last line, the help's second */
-    line_h = TOP + n * CH + 7 * SCALE <= h ? CH : (h - TOP - 7 * SCALE) / n;
-    for (i = 0; i < w * h; i++) {
-        frame[i] = 0xFF000000u | ((frame[i] >> 2) & 0x3F3F3Fu);
+    if (page == PAGE_SETTINGS) {
+        for (a = ROW_RENDERER; a < ROWS; a++) {
+            uint32_t color = row_off(a) ? GREY : a == row ? YELLOW : WHITE;
+            if (group(a) != NULL) {
+                draw_text(0, row_line(a) - 1, group(a), HEAD);
+            }
+            if (row_hidden(a)) {
+                continue;
+            }
+            star |= row_star(a);
+            draw_text(1, row_line(a), row_name(a), color);     /* under its group's name */
+            if (a == ROW_TEST) {
+                draw_text(14, row_line(a), row_off(a) ? "F2  (ARCADE ONLY)" : "F2", color);
+            } else if (a == ROW_FREEPLAY && row_off(a)) {
+                draw_text(14, row_line(a), "ARCADE ONLY", color);
+            } else if (a < ROW_TEST) {
+                snprintf(line, sizeof line, "< %s >%s", setting(a, one, sizeof one), row_new(a) ? "  (NEW)" : "");
+                draw_text(14, row_line(a), line, color);
+            }
+        }
+        if (star) {
+            draw_text(0, n - 2, "* NEEDS A RESTART", GREY);
+        }
+        draw_text(0, n - 1, "UP/DOWN CHOOSE   LEFT/RIGHT CHANGE", GREY);
+        draw_text(0, n, "ENTER/A SELECT   ESC/B DONE", GREY);
+        return;
     }
-    snprintf(line, sizeof line, "CONTROLS     < PLAYER %d >", player + 1);
-    draw_text(0, 0, line, WHITE);
-    draw_text(0, 1, pad != NULL ? SDL_GetGamepadName(pad) : "NO CONTROLLER", GREY);
-    for (a = 0; a < ROWS; a++) {
+    snprintf(line, sizeof line, "< PLAYER %d >", player + 1);
+    draw_text(0, 2, line, WHITE);
+    draw_text(13, 2, pad != NULL ? SDL_GetGamepadName(pad) : "NO CONTROLLER", GREY);
+    for (a = 0; a < ACTIONS; a++) {
         uint32_t color = a == row ? YELLOW : WHITE;
-        if (row_hidden(a)) {
-            continue;
-        }
-        if (a == ROW_DEFAULTS) {
-            draw_text(0, row_line(a), "SET TO DEFAULT", color);
-            continue;
-        }
-        if (a == ROW_DONE || a == ROW_EXIT) {
-            draw_text(0, row_line(a), a == ROW_DONE ? "DONE" : "EXIT THE GAME", color);
-            continue;
-        }
-#ifdef CVS2_NETPLAY
-        if (a == ROW_NETPLAY) {
-            draw_text(0, row_line(a), "NETPLAY", color);
-            continue;
-        }
-#endif
-#ifdef CVS2_DC
-        if (a == ROW_LANGUAGE) {
-            draw_text(0, row_line(a), "DC LANGUAGE", color);
-            snprintf(line, sizeof line, "< %s >", setting(a, one, sizeof one));
-            draw_text(13, row_line(a), line, color);
-            continue;
-        }
-#endif
-#ifdef CVS2_US
-        if (a == ROW_DISC) {
-            draw_text(0, row_line(a), "ARCADE DISC", color);
-            snprintf(line, sizeof line, "< %s >", setting(a, one, sizeof one));
-            draw_text(13, row_line(a), line, color);
-            continue;
-        }
-#endif
-        if (a >= ROW_RENDERER && a <= ROW_MODE) {
-            draw_text(0, row_line(a),
-                      a == ROW_RENDERER ? "RENDERER" : a == ROW_PICTURE ? "PICTURE" : a == ROW_SPRITES ? "SPRITES"
-                      : a == ROW_HUD ? "HUD" : a == ROW_SCALE ? "SCALE" : a == ROW_FULL ? "FULL SCREEN"
-                      : a == ROW_SOUND ? "SOUND LIMIT" : a == ROW_OUTPUT ? "SOUND OUTPUT" : a == ROW_MODE ? "SOUND MODE"
-                      : arcade() ? "FREE PLAY" : "UNLOCK", color);
-            snprintf(line, sizeof line, "< %s >", setting(a, one, sizeof one));
-            draw_text(13, row_line(a), line, color);
-            continue;
-        }
         draw_text(0, row_line(a), labels[a], color);
         if (waiting && a == row) {
             draw_text(13, row_line(a), "PRESS A KEY OR BUTTON (ESC: NO CHANGE)", YELLOW);
@@ -465,8 +562,10 @@ void menu_draw(uint32_t* frame, int w, int h) {
         }
         draw_text(13, row_line(a), n > 0 ? line : "-", color);
     }
-    draw_text(0, row_line(ROWS), "UP/DOWN CHOOSE   LEFT/RIGHT PLAYER OR SETTING", GREY);
-    draw_text(0, row_line(ROWS) + 1, "ENTER/A SET   DEL/X DEFAULT   ESC/B DONE", GREY);
+    draw_text(0, row_line(ROW_DEFAULTS), "DEFAULT CONTROLS", row == ROW_DEFAULTS ? YELLOW : WHITE);
+    n = row_line(ROWS) + 3;
+    draw_text(0, n - 1, "UP/DOWN CHOOSE   LEFT/RIGHT PLAYER", GREY);
+    draw_text(0, n, "ENTER/A SET   DEL/X DEFAULT   ESC/B DONE", GREY);
 }
 
 static void close_menu(void) {
@@ -480,12 +579,81 @@ static void take(const BINDING* b) {
     waiting = 0;
 }
 
+/* the next tab (way 1) or the one before (-1), at its first row */
+static void turn_page(int way) {
+    page = (page + way + PAGES) % PAGES;
+    row = page == PAGE_SETTINGS ? ROW_RENDERER : 0;
+#ifdef CVS2_NETPLAY
+    if (page == PAGE_NETPLAY) {
+        netmenu_open();
+    }
+#endif
+}
+
+/* Tab or the right shoulder button, or Shift+Tab or the left one back */
+static int page_way(const SDL_Event* e) {
+    if (e->type == SDL_EVENT_KEY_DOWN && key_scancode(e) == SDL_SCANCODE_TAB && !e->key.repeat) {
+        return key_shift(e) ? -1 : 1;
+    }
+    if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+        return e->gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER    ? -1
+               : e->gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER ? 1
+                                                                        : 0;
+    }
+    return 0;
+}
+
+#ifdef CVS2_NETPLAY
+/* Escape, F1 or B: the menu closes */
+static int closing(const SDL_Event* e) {
+    if (e->type == SDL_EVENT_KEY_DOWN) {
+        return (key_scancode(e) == SDL_SCANCODE_ESCAPE || key_scancode(e) == SDL_SCANCODE_F1) && !e->key.repeat;
+    }
+    return e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e->gbutton.button == SDL_GAMEPAD_BUTTON_EAST;
+}
+#endif
+
+/* up or down a row on this page, round, past the rows that are hidden or off */
+static void move(int way) {
+    int first = page == PAGE_CONTROLS ? 0 : ROW_RENDERER;
+    int count = page == PAGE_CONTROLS ? ROW_DEFAULTS + 1 : ROWS - ROW_RENDERER;
+    do {
+        row = first + (row - first + way + count) % count;
+    } while (row_hidden(row) || row_off(row));
+}
+
+int menu_take_ask(void) {
+    int a = ask;
+    ask = MENU_ASK_NONE;
+    return a;
+}
+
 static void act(int up, int down, int left, int right, int enter, int reset, int back) {
     int a;
     if (up || down) {
-        do {
-            row = (row + (up ? ROWS - 1 : 1)) % ROWS;
-        } while (row_hidden(row));
+        move(up ? -1 : 1);
+    } else if (back) {
+        close_menu();
+    } else if (page == PAGE_CONTROLS) {
+        if (left || right) {
+            player ^= 1;
+        } else if (enter && row == ROW_DEFAULTS) {
+            for (a = 0; a < ACTIONS; a++) {
+                input_defaults(player, a);
+            }
+        } else if (enter) {
+            waiting = 1;
+        } else if (reset && row < ACTIONS) {
+            input_defaults(player, row);
+        }
+    } else if ((left || right || enter) && row == ROW_UNLOCK) {
+        change_unlock();
+    } else if (enter && row == ROW_TEST) {
+        close_menu();
+        ask = MENU_ASK_TEST;
+    } else if (enter && row == ROW_RESTART) {
+        close_menu();
+        ask = MENU_ASK_RESTART;
     } else if ((left || right) && row == ROW_PICTURE) {
         change_picture(right ? 1 : -1);
     } else if ((left || right || enter) && row == ROW_SPRITES) {
@@ -504,6 +672,12 @@ static void act(int up, int down, int left, int right, int enter, int reset, int
         change_output(left ? -1 : 1);
     } else if ((left || right || enter) && row == ROW_MODE) {
         change_mode();
+    } else if ((left || right || reset) && row == ROW_VOLUME) {
+        if (reset) {
+            snd_save_volume(100);
+        } else {
+            change_volume(left ? -1 : 1);
+        }
 #ifdef CVS2_DC
     } else if ((left || right || enter) && row == ROW_LANGUAGE) {
         change_language();
@@ -516,28 +690,12 @@ static void act(int up, int down, int left, int right, int enter, int reset, int
         change_renderer(left ? -1 : 1);
     } else if (enter && row == ROW_PICTURE) {
         change_picture(1);
-    } else if (left || right) {
-        player ^= 1;
-    } else if (back) {
-        close_menu();
     } else if (enter && row == ROW_DONE) {
         close_menu();
-#ifdef CVS2_NETPLAY
-    } else if (enter && row == ROW_NETPLAY) {
-        netmenu_open();
-#endif
     } else if (enter && row == ROW_EXIT) {
         SDL_Event quit = { SDL_EVENT_QUIT };
         close_menu();
         SDL_PushEvent(&quit);
-    } else if (enter && row == ROW_DEFAULTS) {
-        for (a = 0; a < ACTIONS; a++) {
-            input_defaults(player, a);
-        }
-    } else if (enter) {
-        waiting = 1;
-    } else if (reset && row < ACTIONS) {
-        input_defaults(player, row);
     }
 }
 
@@ -546,18 +704,19 @@ int menu_event(const SDL_Event* e) {
     if (!open_) {
         int pl;
         if (e->type == SDL_EVENT_KEY_DOWN && key_scancode(e) == SDL_SCANCODE_F1 && !e->key.repeat) {
-            open_ = 1, player = 0, row = 0, waiting = 0;
+            open_ = 1, page = PAGE_CONTROLS, player = 0, row = 0, waiting = 0;
             return 1;
         }
         if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && (pl = input_pad_player(e->gbutton.which)) >= 0 &&
             input_menu_combo(pl)) {
-            open_ = 1, player = pl, row = 0, waiting = 0;
+            open_ = 1, page = PAGE_CONTROLS, player = pl, row = 0, waiting = 0;
             return 1;
         }
         return 0;
     }
 #ifdef CVS2_NETPLAY
-    if (netmenu_active()) {
+    /* the tab takes all but the page keys and the close, and those too while a code is put together on a pad */
+    if (page == PAGE_NETPLAY && (netmenu_editing() || (page_way(e) == 0 && !closing(e)))) {
         return netmenu_event(e);
     }
 #endif
@@ -579,7 +738,9 @@ int menu_event(const SDL_Event* e) {
         }
         return e->type != SDL_EVENT_QUIT;
     }
-    if (e->type == SDL_EVENT_KEY_DOWN) {
+    if (page_way(e) != 0) {
+        turn_page(page_way(e));
+    } else if (e->type == SDL_EVENT_KEY_DOWN) {
         SDL_Scancode k = key_scancode(e);
         act(k == SDL_SCANCODE_UP, k == SDL_SCANCODE_DOWN, k == SDL_SCANCODE_LEFT, k == SDL_SCANCODE_RIGHT,
             (k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_KP_ENTER) && !e->key.repeat,

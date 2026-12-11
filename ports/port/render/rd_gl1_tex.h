@@ -60,10 +60,10 @@ void rd_gl1_tiles_forget(void);
 /* a texture the pool can hold: PAL4, 32 by 32, one level */
 int rd_gl1_pool_texture(const RD_TEXTURE* t);
 
-/* the pool's slot holding the texture's contents with these palette entries (*slot), taken this frame: 1 when the
-   slot was just given them and its texture is to be sent, 0 when it has them, -1 when every slot is in this frame's
-   use */
-int rd_gl1_pool(const RD_TEXTURE* t, int palette, uint32_t frame, int* slot);
+/* the pool's slot holding the texture's contents with these palette entries (*slot), of this kind (0, or 1 for one sfilter reads with a
+   linear filter: a slot's texture has one filter), taken this frame: 1 when the slot was just given them and its texture is
+   to be sent, 0 when it has them, -1 when every slot is in this frame's use */
+int rd_gl1_pool(const RD_TEXTURE* t, int palette, int kind, uint32_t frame, int* slot);
 
 /* a slot's count of contents given it: a texture found there earlier is still there while it stands */
 uint32_t rd_gl1_pool_gen(int slot);

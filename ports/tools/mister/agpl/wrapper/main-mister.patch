@@ -286,7 +286,7 @@ index 97c9b1d..5a842de 100644
  
  extern char joy_bnames[NUMBUTTONS][32];
 diff --git a/menu.cpp b/menu.cpp
-index a8d8bd8..9447dbe 100644
+index a8d8bd8..716cf97 100644
 --- a/menu.cpp
 +++ b/menu.cpp
 @@ -166,6 +166,10 @@ enum MENU
@@ -307,7 +307,7 @@ index a8d8bd8..9447dbe 100644
 +int menu_core_entry = 0;
 +menu_extra_t menu_extra[MENU_EXTRAS] = {};
 +static int extra_entry[MENU_EXTRAS] = { -1, -1, -1, -1 }, extra_cur;
-+static int extra_rows[16], extra_raw;
++static int extra_rows[16], extra_raw, extra_arrows;
  static uint32_t menu_timer = 0;
  static uint32_t menu_save_timer = 0;
  static uint32_t load_addr = 0;
@@ -386,23 +386,29 @@ index a8d8bd8..9447dbe 100644
  
  				if (cfg.osd_lock[0] && !cfg.osd_lock_time)
  				{
-@@ -3437,6 +3479,75 @@ void HandleUI(void)
+@@ -3437,6 +3479,87 @@ void HandleUI(void)
  		}
  		break;
  
 +	case MENU_EXTRA1:
 +	{
 +		helptext_idx = 0;
-+		OsdSetTitle(menu_extra[extra_cur].title);
 +		menustate = MENU_EXTRA2;
 +		parentstate = MENU_EXTRA1;
 +		char line[16][32] = {};
-+		uint32_t pick = 0;
++		menu_page_t pg = { 0, 0, 0, 0, -1 };
 +		int max = OsdGetSize() - 1;
-+		int n = menu_extra[extra_cur].rows(line, max > 16 ? 16 : max, &pick, &extra_raw);
++		int n = menu_extra[extra_cur].rows(line, max > 16 ? 16 : max, &pg);
++		extra_raw = pg.raw;
++		extra_arrows = pg.arrows;
++		OsdSetTitle(menu_extra[extra_cur].title, pg.arrows);
 +		uint32_t picks = 0;
-+		for (int i = 0; i < n && !extra_raw; i++) picks += pick >> i & 1;
-+		if (menusub > picks) menusub = picks;
++		for (int i = 0; i < n && !extra_raw; i++)
++		{
++			if (i == pg.cursor && (pg.pick >> i & 1)) menusub = picks;
++			picks += pg.pick >> i & 1;
++		}
++		if (pg.cursor >= n || menusub > picks) menusub = picks;
 +		while (1)
 +		{
 +			uint32_t selentry = 0;
@@ -412,8 +418,8 @@ index a8d8bd8..9447dbe 100644
 +			menumask = 0;
 +			for (; entry < n; entry++)
 +			{
-+				int can = !extra_raw && (pick >> entry & 1);
-+				MenuWrite(entry, line[entry], can && menusub == selentry, 0);
++				int can = !extra_raw && (pg.pick >> entry & 1);
++				MenuWrite(entry, line[entry], can && menusub == selentry, !can && (pg.dim >> entry & 1));
 +				if (can)
 +				{
 +					extra_rows[selentry++] = entry;
@@ -421,7 +427,7 @@ index a8d8bd8..9447dbe 100644
 +				}
 +			}
 +			for (; entry < OsdGetSize() - 1; entry++) MenuWrite(entry, "", 0, 0);
-+			MenuWrite(entry, STD_BACK, !extra_raw && menusub == selentry, 0, 0);
++			MenuWrite(entry, STD_BACK, !extra_raw && menusub == selentry, 0, extra_raw ? 0 : pg.arrows);
 +			menusub_last = selentry;
 +			menumask = (menumask << 1) | 1;
 +			if (!adjvisible) break;
@@ -443,6 +449,12 @@ index a8d8bd8..9447dbe 100644
 +			if (key >= 0) r = menu_extra[extra_cur].act(-1, key);
 +		}
 +		else if (back || (select && menusub == menusub_last)) r = MENU_EXTRA_PARENT;
++		else if (menusub == menusub_last)
++		{
++			// left or right on Back: the next page, where there is one
++			if ((left || minus || right || plus) && extra_arrows)
++				r = menu_extra[extra_cur].act(MENU_ROW_BACK, (left || minus) ? MENU_KEY_LEFT : MENU_KEY_RIGHT);
++		}
 +		else if (select || left || right || minus || plus)
 +		{
 +			int key = select ? MENU_KEY_SELECT : (left || minus) ? MENU_KEY_LEFT : MENU_KEY_RIGHT;
@@ -463,26 +475,34 @@ index a8d8bd8..9447dbe 100644
  		if (menu || left)
  		{
 diff --git a/menu.h b/menu.h
-index b69bdfb..f5e3764 100644
+index b69bdfb..1b7ae46 100644
 --- a/menu.h
 +++ b/menu.h
-@@ -6,6 +6,25 @@
+@@ -6,6 +6,33 @@
  void SelectFile(const char* path, const char* pFileExt, int Options, unsigned char MenuSelect, unsigned char MenuCancel);
  
  void HandleUI(void);
 +extern int menu_core_entry;
 +
 +// Pages of the program's own, as the core page's last lines before Exit (label NULL: none). rows fills up to max lines
-+// and returns how many; *pick has a bit per line that can be chosen, *raw asks for the keys as they come (no list).
++// and returns how many, and fills *page: pick has a bit per line that can be chosen, dim a bit per line drawn greyed,
++// raw asks for the keys as they come (no list), arrows (OSD_ARROW_*) shows other pages on that side (left or right on
++// Back then calls act(MENU_ROW_BACK, key)), cursor puts the cursor on a line (n: Back; -1: where it was).
 +// key: MENU_KEY_*, row the chosen line (or -1 for raw keys); it returns MENU_EXTRA_*. poll, called while the page
 +// shows, returns MENU_EXTRA_* too (STAY: no change).
 +enum { MENU_KEY_SELECT, MENU_KEY_LEFT, MENU_KEY_RIGHT, MENU_KEY_UP, MENU_KEY_DOWN, MENU_KEY_BACK };
 +enum { MENU_EXTRA_STAY, MENU_EXTRA_DRAW, MENU_EXTRA_CLOSE, MENU_EXTRA_PARENT };
++#define MENU_ROW_BACK -2
++struct menu_page_t
++{
++	uint32_t pick, dim;
++	int raw, arrows, cursor;
++};
 +// Without rows, the line acts when chosen: act(-1, MENU_KEY_SELECT), DRAW for the core page again or CLOSE.
 +struct menu_extra_t
 +{
 +	const char *label, *title;
-+	int (*rows)(char (*line)[32], int max, uint32_t *pick, int *raw);
++	int (*rows)(char (*line)[32], int max, menu_page_t *page);
 +	int (*act)(int row, int key);
 +	int (*poll)(void);
 +	int gap;	// a blank line before it

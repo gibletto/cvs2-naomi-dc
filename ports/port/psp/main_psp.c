@@ -26,6 +26,7 @@
 #include "psp_front.h"
 #include "psp_me.h"
 #include "frame_log.h"
+#include "snd.h"
 #include "../sdl/hunt.h"
 
 PSP_MODULE_INFO("CVS2", PSP_MODULE_USER, 1, 0);
@@ -1157,7 +1158,8 @@ static void divzero_check(void) {
     host_log("division by 0: %d %d %u %u%s", q, r, uq, ur, q != 0 || r != 0 || uq != 0 || ur != 0 ? ", not 0 as on the SH-4" : "");
 }
 
-/* ---- the options: SELECT+TRIANGLE stops the game, START (or SELECT) goes back to it ---- */
+/* ---- the options: the CPU clock, the screen and the volume; SELECT+TRIANGLE stops the game, START (or SELECT)
+   goes back to it ---- */
 
 /* CVS2_OPTIONS=frame:keys (tests): the options opened at that frame, given the keys (up down left right start, comma
    between) one each 20 vblanks */
@@ -1191,12 +1193,12 @@ static uint32_t pad_buttons(void) {
 
 /* the clock set at once, the screen from the next frame; each kept in cvs2.cfg */
 static void options(void) {
-    enum { ROWS = 2, LINES = 10, W = 368, H = 8 + 12 * LINES + 4, X = (480 - W) / 2, Y = (272 - H) / 2 };
+    enum { ROWS = 3, LINES = 11, W = 368, H = 8 + 12 * LINES + 4, X = (480 - W) / 2, Y = (272 - H) / 2 };
     char line[LINES][48];
     const char* lines[LINES];
     static const char* const screens[2] = { "4:3", "stretched" };
     int screen = stretch, screen_was = screen;
-    int row = 0, ci = 0, i, shown = 0, n = 0;
+    int row = 0, ci = 0, i, shown = 0, n = 0, volume_was = snd_volume();
     uint32_t last = pad_buttons(), held, down;
     double cpu, bus;
     host_log("options: opened at frame %u", presented);
@@ -1233,13 +1235,14 @@ static void options(void) {
             snprintf(line[1], sizeof line[1], " ");
             snprintf(line[2], sizeof line[2], "%c CPU clock    < %d MHz >", row == 0 ? '>' : ' ', clock_steps[ci]);
             snprintf(line[3], sizeof line[3], "%c Screen       < %s >", row == 1 ? '>' : ' ', screens[screen]);
-            snprintf(line[4], sizeof line[4], " ");
-            snprintf(line[5], sizeof line[5], "  now: CPU %.0f MHz, bus %.0f MHz", cpu, bus);
-            snprintf(line[6], sizeof line[6], "  222: the PSP's own, the longest battery");
-            snprintf(line[7], sizeof line[7], "  333: the smoothest, the most battery");
-            snprintf(line[8], sizeof line[8], "%s",
+            snprintf(line[4], sizeof line[4], "%c Volume       < %d >", row == 2 ? '>' : ' ', snd_volume());
+            snprintf(line[5], sizeof line[5], " ");
+            snprintf(line[6], sizeof line[6], "  now: CPU %.0f MHz, bus %.0f MHz", cpu, bus);
+            snprintf(line[7], sizeof line[7], "  222: the PSP's own, the longest battery");
+            snprintf(line[8], sizeof line[8], "  333: the smoothest, the most battery");
+            snprintf(line[9], sizeof line[9], "%s",
                      clock_steps[ci] != clock_now ? "  the clock applies when you restart" : " ");
-            snprintf(line[9], sizeof line[9], "UP DOWN LEFT RIGHT, START: back to the game");
+            snprintf(line[10], sizeof line[10], "UP DOWN LEFT RIGHT, START: back to the game");
             psp_video_panel(X, Y, W, H, lines, LINES, 2 + row);
             shown = 1;
         }
@@ -1253,7 +1256,7 @@ static void options(void) {
             break;
         }
         if (down & (PSP_CTRL_UP | PSP_CTRL_DOWN)) {
-            row = (row + 1) % ROWS;
+            row = (row + (down & PSP_CTRL_UP ? ROWS - 1 : 1)) % ROWS;
             shown = 0;
         }
         if (down & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT)) {
@@ -1263,6 +1266,8 @@ static void options(void) {
                 if (k >= 0 && k < (int)(sizeof clock_steps / sizeof *clock_steps)) {
                     ci = k;     /* kept for the next start: the clock isn't changed while the ME is ours */
                 }
+            } else if (row == 2) {
+                snd_set_volume(snd_volume() / 5 * 5 + step * 5);    /* 0 to 100, 5 a step */
             } else {
                 screen = !screen;
                 stretch = screen;
@@ -1278,14 +1283,17 @@ static void options(void) {
         snprintf(v, sizeof v, "%d", clock_steps[ci]);
         config_set("clock", v);
     }
+    if (snd_volume() != volume_was) {
+        snd_save_volume(snd_volume());
+    }
     if (screen != screen_was) {
         config_set("scale", stretch ? "stretch" : "normal");
     }
     if (use_ge && !stretch) {
         psp_render_pillars(0);          /* the bars cleared again, where the panel was */
     }
-    host_log("options: closed (clock %d MHz, %d from the next start; screen %s)", clock_now, clock_steps[ci],
-             screens[screen]);
+    host_log("options: closed (clock %d MHz, %d from the next start; screen %s; volume %d)", clock_now,
+             clock_steps[ci], screens[screen], snd_volume());
 }
 
 int main(int argc, char** argv) {

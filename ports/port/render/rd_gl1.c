@@ -22,6 +22,8 @@
 #include "rd_gl1_tex.h"
 #include "rd_sys.h"
 
+void host_log(const char* fmt, ...);     /* the run's log (port/naomi/naomi_board.c) */
+
 #if defined(_WIN32) && !defined(_WIN64)
 #define GLCALL __stdcall
 #else
@@ -160,6 +162,25 @@ static RD_FRAME* fr;                /* the frame drawn, its palette (rd_gl1_pal)
 static const RD_FOG* frame_fog = &rd_fog;
 static int out_w = RD_WIDTH, out_h = RD_HEIGHT;
 static int crop;                    /* lines cut off the top and bottom */
+/* smooth: a window smaller than the game's picture (a CRT's visible area) gets the frame drawn at the game's own size
+   off screen, then put on the window as one rectangle with a linear filter. No texel rows or columns dropped and no
+   seams between the lists, a little softer. Any other window is drawn straight */
+static int smooth, shrink;
+static int win_w = RD_WIDTH, win_h = RD_HEIGHT;     /* the window, where shrink draws at another size */
+/* sfilter: a window smaller than the picture drawn straight, with no second pass, and two things done as it is drawn.
+   Every flat triangle's corners go onto the window's quarter pixels, an eighth off (place): at 95% a whole game pixel
+   can land right on a pixel's centre, and a tile's edge there shows the texel from its other side. And flat art that
+   is point sampled and isn't a sprite's (the HUD's names, the font) is read with a linear filter where its texels come
+   out smaller than a pixel and a half, so none is dropped or doubled. The fighters' tiles stay point sampled. Where
+   such art has clear texels, each of those beside a texel that shows is sent with that one's colour (spread): the
+   filter mixes a clear texel's colour into the edge beside it */
+static int sfilter, sfilt;          /* the word; on for this frame */
+static int sfilt_said;
+static double place_x[2], place_y[2];   /* place's: quarter window pixels a game pixel, game pixels each */
+static float win_kx = 1.0f, win_ky = 1.0f;  /* window pixels a game pixel, across and down */
+static uint8_t* st_filt;            /* sfilt, by state: 1 read with a linear filter, | 2 clamped too, | 4 spread */
+static int spread_tex;              /* the texture being made is one of spread's */
+static int maxst_filt;
 #define VIEW_H ((float)(RD_HEIGHT - 2 * crop))
 static GLuint fbo, fbo_tex, fbo_depth;  /* rd_gl1_offscreen's, drawn into in place of framebuffer 0 */
 static int fbo_w, fbo_h, fbo_had;
@@ -177,8 +198,8 @@ void rd_gl1_crop(int lines) {
 }
 
 void rd_gl1_size(int width, int height) {
-    out_w = width > 0 ? width : RD_WIDTH;
-    out_h = height > 0 ? height : RD_HEIGHT;
+    out_w = win_w = width > 0 ? width : RD_WIDTH;
+    out_h = win_h = height > 0 ? height : RD_HEIGHT;
 }
 
 void rd_gl1_options(const char* words) {
@@ -187,6 +208,8 @@ void rd_gl1_options(const char* words) {
     pool_on = words != NULL && strstr(words, "pool") != NULL;
     upward = words != NULL && strstr(words, "up") != NULL;
     less = words != NULL && strstr(words, "less") != NULL;
+    smooth = words != NULL && strstr(words, "smooth") != NULL;
+    sfilter = words != NULL && strstr(words, "sfilter") != NULL;
     order_want = words != NULL && strstr(words, "order") != NULL;
     clut_want = words != NULL && strstr(words, "clut") != NULL;
     option(words, "snap=", &snap);
@@ -556,6 +579,32 @@ static const GLenum form_type[3] = { GL_UNSIGNED_SHORT_1_5_5_5_REV, GL_UNSIGNED_
                                      GL_UNSIGNED_SHORT_4_4_4_4_REV };
 
 /* level k's texels as GL takes them: format and type; a palette format's in form, -1 RGBA8 */
+/* spread: a clear texel of the w by h RGBA8 texels at p gets the mean colour of those beside it that aren't clear
+   (above, below and to its sides; failing those, its corners'), and stays clear */
+static void spread(uint32_t* p, int w, int h) {
+    static const int dx[8] = { -1, 1, 0, 0, -1, 1, -1, 1 }, dy[8] = { 0, 0, -1, 1, -1, -1, 1, 1 };
+    int x, y, k;
+    for (y = 0; y < h; y++) {
+        for (x = 0; x < w; x++) {
+            uint32_t r = 0, g = 0, b = 0, n = 0;
+            if (p[y * w + x] >> 24 != 0) {
+                continue;
+            }
+            for (k = 0; k < 8 && !(k == 4 && n != 0); k++) {
+                int xx = x + dx[k], yy = y + dy[k];
+                uint32_t c;
+                if (xx < 0 || yy < 0 || xx >= w || yy >= h || (c = p[yy * w + xx]) >> 24 == 0) {
+                    continue;
+                }
+                r += c & 255, g += c >> 8 & 255, b += c >> 16 & 255, n++;
+            }
+            if (n != 0) {
+                p[y * w + x] = r / n | g / n << 8 | b / n << 16;
+            }
+        }
+    }
+}
+
 static const void* level_data(const RD_TEXTURE* t, int k, int palette, int form, int w, int h, GLenum* format,
                               GLenum* type) {
     size_t n = (size_t)w * h;
@@ -568,7 +617,7 @@ static const void* level_data(const RD_TEXTURE* t, int k, int palette, int form,
         conv = p;
         conv_room = n;
     }
-    if (tex16 && !is_pal(t)) {
+    if (tex16 && !is_pal(t) && !spread_tex) {
         if (t->format == RD_RGB565) {
             *format = GL_RGB;
             *type = GL_UNSIGNED_SHORT_5_6_5;
@@ -590,6 +639,9 @@ static const void* level_data(const RD_TEXTURE* t, int k, int palette, int form,
     } else {
         rd_gl1_rgba16(src, (int)n, t->format, conv);
     }
+    if (spread_tex) {
+        spread(conv, w, h);
+    }
     *format = GL_RGBA;
     *type = GL_UNSIGNED_BYTE;
     return conv;
@@ -608,8 +660,8 @@ static GTEX pooled[RD_POOL];       /* the pool's slots' textures */
 
 /* the texture of the pool's slot with the contents of t (in form), sent if they're new to it; NULL when the pool has
    no slot free */
-static GTEX* pool_texture(GTEX* e, const RD_TEXTURE* t, int palette, int form, uint32_t ph) {
-    int slot, r = rd_gl1_pool(t, palette, frame_no, &slot);
+static GTEX* pool_texture(GTEX* e, const RD_TEXTURE* t, int palette, int form, uint32_t ph, int sampling) {
+    int slot, r = rd_gl1_pool(t, palette, sampling >> 5, frame_no, &slot);
     GTEX* p;
     if (r < 0) {
         return NULL;
@@ -647,8 +699,13 @@ static GTEX* pool_texture(GTEX* e, const RD_TEXTURE* t, int palette, int form, u
 
 /* a texture is kept once for each way it is sampled: Pinedra's driver redoes one whose filter or wrap changes, at
    several ms a time */
-static int sampler(const RD_STATE* s) {
-    return s->bilinear | (s->uv_mode & 15) << 1;
+/* filt: sfilter's for the state (st_filt), which reads it with a linear filter; kept apart from the game's own */
+static int sampler(const RD_STATE* s, int filt) {
+    int uv = s->uv_mode & 15;
+    if (filt & 2) {
+        uv |= 3;
+    }
+    return (s->bilinear | (filt & 1)) | uv << 1 | (filt & 1) << 5 | (filt & 4) << 4;
 }
 
 static int entries_of(const RD_TEXTURE* t) {
@@ -749,14 +806,16 @@ static GTEX* texture_made(const RD_TEXTURE* t, int palette, int sampling) {
     if (e->name != 0 && e->own && e->serial == t->serial && e->pal_hash == ph) {
         return e;
     }
-    form = pal && tex16 ? rd_gl1_pal_form(t, palette) : -1;
-    if (clut_on && pal) {
+    /* spread's texels are made here, as RGBA8 */
+    spread_tex = sampling >> 6 & 1;
+    form = pal && tex16 && !spread_tex ? rd_gl1_pal_form(t, palette) : -1;
+    if (clut_on && pal && !spread_tex) {
         return clut_texture(e, t, palette, ph);
     }
     e->pool = -1;
     e->own = 0;
     if (pool_on && rd_gl1_pool_texture(t)) {
-        GTEX* p = pool_texture(e, t, palette, form, ph);
+        GTEX* p = pool_texture(e, t, palette, form, ph, sampling);
         if (p != NULL) {
             return p;
         }
@@ -815,11 +874,13 @@ static GTEX* texture(const RD_TEXTURE* t, int palette, int sampling) {
     return e;
 }
 
-static void tex_params(GTEX* e, const RD_STATE* s) {
-    GLint mag = s->bilinear ? GL_LINEAR : GL_NEAREST;
-    GLint min = e->levels > 0 ? (s->bilinear ? GL_LINEAR_MIPMAP_NEAREST : GL_NEAREST_MIPMAP_NEAREST) : mag;
-    GLint ws = s->uv_mode & 2 ? GL_CLAMP_TO_EDGE : s->uv_mode & 8 ? GL_MIRRORED_REPEAT : GL_REPEAT;
-    GLint wt = s->uv_mode & 1 ? GL_CLAMP_TO_EDGE : s->uv_mode & 4 ? GL_MIRRORED_REPEAT : GL_REPEAT;
+/* e's filter and wraps as a sampler() has them */
+static void tex_params(GTEX* e, int sampling) {
+    int bilinear = sampling & 1, uv = sampling >> 1 & 15;
+    GLint mag = bilinear ? GL_LINEAR : GL_NEAREST;
+    GLint min = e->levels > 0 ? (bilinear ? GL_LINEAR_MIPMAP_NEAREST : GL_NEAREST_MIPMAP_NEAREST) : mag;
+    GLint ws = uv & 2 ? GL_CLAMP_TO_EDGE : uv & 8 ? GL_MIRRORED_REPEAT : GL_REPEAT;
+    GLint wt = uv & 1 ? GL_CLAMP_TO_EDGE : uv & 4 ? GL_MIRRORED_REPEAT : GL_REPEAT;
     if (e->mag != mag) {
         e->mag = mag;
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, mag);
@@ -1168,6 +1229,60 @@ static void fog_states(void) {
     }
 }
 
+/* sfilter's states: point sampled, not a sprite's, all its triangles flat and one with texels smaller than a pixel
+   and a half of the window, across or down; clamped too where they stay inside the texture, which a tile's edge
+   would else blend with its other side. Marked as the scan passes their triangles: first those it could be */
+static void filt_begin(void) {
+    int i;
+    if (!grow((void**)&st_filt, &maxst_filt, fr->nstates + 1, 1)) {
+        sfilt = 0;
+        return;
+    }
+    for (i = 0; i < fr->nstates; i++) {
+        const RD_STATE* s = &fr->states[i];
+        st_filt[i] = s->tex != NULL && !s->bilinear && s->origin != RD_SPRITE ? 4 | 2 : 0;
+    }
+}
+
+static void filt_tri(const RD_TRI* t) {
+    const RD_VTX *a = &t->v[0], *b = &t->v[1], *c = &t->v[2];
+    const RD_TEXTURE* tex = fr->states[t->state].tex;
+    float bx, by, cx, cy, area, ux, uy, vx, vy;
+    int k;
+    if (a->z != b->z || a->z != c->z) {
+        st_filt[t->state] = 0;
+        return;
+    }
+    for (k = 0; k < 3; k++) {
+        if (!(t->v[k].u >= 0.0f && t->v[k].u <= 1.0f && t->v[k].v >= 0.0f && t->v[k].v <= 1.0f)) {
+            st_filt[t->state] &= ~2;
+        }
+    }
+    bx = b->x - a->x, by = b->y - a->y, cx = c->x - a->x, cy = c->y - a->y;
+    area = bx * cy - by * cx;
+    if (area == 0.0f) {
+        return;
+    }
+    /* texels a window pixel, across and down */
+    ux = ((b->u - a->u) * cy - (c->u - a->u) * by) / area * (float)tex->width / win_kx;
+    vx = ((b->v - a->v) * cy - (c->v - a->v) * by) / area * (float)tex->height / win_kx;
+    uy = ((c->u - a->u) * bx - (b->u - a->u) * cx) / area * (float)tex->width / win_ky;
+    vy = ((c->v - a->v) * bx - (b->v - a->v) * cx) / area * (float)tex->height / win_ky;
+    if (ux * ux + vx * vx > 4.0f / 9.0f || uy * uy + vy * vy > 4.0f / 9.0f) {
+        st_filt[t->state] |= 1;
+    }
+}
+
+/* and those it is; spread where the texels' alpha counts */
+static void filt_end(void) {
+    int i;
+    for (i = 0; i < fr->nstates; i++) {
+        const RD_STATE* s = &fr->states[i];
+        int f = st_filt[i] & 1 ? st_filt[i] & 3 : 0;
+        st_filt[i] = (uint8_t)(f && s->tex_alpha && s->tex->format != RD_RGB565 ? f | 4 : f);
+    }
+}
+
 /* ---- the frame's scan ---- */
 
 /* all of a triangle's cache lines, as a pass reaches the triangles some way before it: the A9 fetches none ahead of
@@ -1237,6 +1352,9 @@ static void scan(void) {
         st_z[2 * i] = 0xFFFFFFFFu, st_z[2 * i + 1] = 0;
     }
     nflats = 0;
+    if (sfilt) {
+        filt_begin();
+    }
     for (l = 0; l < RD_LISTS; l++) {
         const RD_TRI* t = fr->tris[l];
         int n = fr->ntris[l];
@@ -1244,6 +1362,9 @@ static void scan(void) {
             uint32_t a = zbits(t->v[0].z), b = zbits(t->v[1].z), c = zbits(t->v[2].z);
             uint32_t ua = usable_b(a), ub = usable_b(b), uc = usable_b(c);
             prefetch_tri(t + 8);
+            if (sfilt && st_filt[t->state]) {
+                filt_tri(t);
+            }
             if ((a != b || b != c) && far_off(t)) {
                 /* a corner far past the screen (one the near plane cut, its 1/w 10): only the 1/w its part on the
                    screen can have, so that the range isn't stretched past what is drawn */
@@ -1291,6 +1412,9 @@ static void scan(void) {
     layout_depth(lo, hi);
     fog_ramp(flo, fhi);
     fog_states();
+    if (sfilt) {
+        filt_end();
+    }
 }
 
 /* ---- the vertices and batches ---- */
@@ -1471,6 +1595,38 @@ static void snapped(const RD_TRI* t, GV* g) {
     }
 }
 
+/* v game pixels at the middle of its quarter of a window pixel, k[0] of those a game pixel and k[1] game pixels
+   each; floor without libm's call */
+static double place(double v, const double* k) {
+    double q = v * k[0];
+    int i;
+    if (!(q > -1e9 && q < 1e9)) {
+        return v;
+    }
+    i = (int)q;
+    return ((double)(i - ((double)i > q)) + 0.5) * k[1];
+}
+
+/* sfilter's: a flat triangle's corners where the window's quarter pixels, an eighth off, have them, in the game's
+   pixels, its texture coordinates where its plane has them there. No edge is nearer than an eighth of a pixel to a
+   pixel's centre, and corners at one place stay at one place, by either way to the window (win_scale's or the
+   projection's: each comes back to the quarter pixel, which the GPU's grid holds) */
+static void placed(const RD_TRI* t, GV* g) {
+    const RD_VTX *a = &t->v[0], *b = &t->v[1], *c = &t->v[2];
+    double area = ((double)b->x - a->x) * ((double)c->y - a->y) - ((double)b->y - a->y) * ((double)c->x - a->x);
+    double inv = 1.0 / area;
+    int k;
+    for (k = 0; k < 3; k++) {
+        double x = place(t->v[k].x, place_x), y = place((double)t->v[k].y - crop, place_y) + crop;
+        double w0 = (((double)c->x - b->x) * (y - b->y) - ((double)c->y - b->y) * (x - b->x)) * inv;
+        double w1 = (((double)a->x - c->x) * (y - c->y) - ((double)a->y - c->y) * (x - c->x)) * inv;
+        double w2 = 1.0 - w0 - w1;
+        g[k].x = (float)x, g[k].y = (float)y;
+        g[k].u = (float)(w0 * a->u + w1 * b->u + w2 * c->u);
+        g[k].v = (float)(w0 * a->v + w1 * b->v + w2 * c->v);
+    }
+}
+
 static const RD_TRI* last_tri;     /* the triangle put last, and its corners' indices */
 static GLuint last_ix[3];
 static int last_plain, last_state;  /* it went by put_tri's 3D way, its corners with colours of their own; its state */
@@ -1568,13 +1724,15 @@ static void win_tri(const RD_STATE* s, const RD_TRI* t, int flat, GV* g) {
             last_d = (float)depth_of(t->v[0].z);
             last_f = (1.0f / t->v[0].z - ramp_w0) * ramp_k;
         }
-        if (snap > 0.0f) {
+        if (sfilt) {
+            placed(t, g);
+        } else if (snap > 0.0f) {
             snapped(t, g);
         }
         for (k = 0; k < 3; k++, g++) {
             const RD_VTX* v = &t->v[k];
             uint32_t c = s->flat ? t->v[2].base : v->base;
-            if (snap <= 0.0f) {
+            if (snap <= 0.0f && !sfilt) {
                 g->x = v->x, g->y = v->y, g->u = v->u, g->v = v->v;
             }
             g->z = last_d, g->w = v->z;
@@ -1620,7 +1778,8 @@ static void put_tri(int list, const RD_TRI* t, int check) {
     b = nbatches > 0 ? &batches[nbatches - 1] : NULL;
     if (b == NULL || b->count >= 3 * BATCH_TRIS || b->list != list || b->offset != off || b->fog != fog ||
         (atlas ? st_key[b->state] != st_key[t->state]
-               : b->state != t->state && !same_gl_state(&fr->states[b->state], s))) {
+               : b->state != t->state && !same_gl_state(&fr->states[b->state], s)) ||
+        (sfilt && st_filt[b->state] != st_filt[t->state])) {
         if (!grow((void**)&batches, &maxbatches, nbatches + 1, sizeof *batches)) {
             return;
         }
@@ -1648,13 +1807,15 @@ static void put_tri(int list, const RD_TRI* t, int check) {
             last_f = (1.0f / t->v[0].z - ramp_w0) * ramp_k;
         }
         d = last_d, f = last_f;
-        if (snap > 0.0f) {
+        if (sfilt) {
+            placed(t, g);
+        } else if (snap > 0.0f) {
             snapped(t, g);
         }
         for (k = 0; k < 3; k++, g++) {
             const RD_VTX* v = &t->v[k];
             uint32_t c = s->flat ? t->v[2].base : v->base;
-            if (snap <= 0.0f) {
+            if (snap <= 0.0f && !sfilt) {
                 g->x = v->x, g->y = v->y, g->u = v->u, g->v = v->v;
             }
             g->z = d, g->w = 1.0f;
@@ -2586,15 +2747,16 @@ static void put_trans(void) {
 static void set_state(const BATCH* b) {
     const RD_STATE* s = &fr->states[b->state];
     int list = b->list, fog = b->fog, table2 = s->fog == RD_FOG_TABLE2, offset = b->offset != 0;
+    int sampling = sampler(s, sfilt ? st_filt[b->state] : 0);
     GTEX* e = NULL;
     if (s->tex != NULL && !table2) {
-        e = atlas && st_at[b->state] >= 0 ? &pages[st_form[b->state]] : texture(s->tex, s->palette, sampler(s));
+        e = atlas && st_at[b->state] >= 0 ? &pages[st_form[b->state]] : texture(s->tex, s->palette, sampling);
     }
     if (e != NULL) {
         unit_on(0, 1);
         bind(0, e->name);
         active(0);
-        tex_params(e, s);
+        tex_params(e, sampling);
         shading_env(s);
         if (lod_bias_ok && e->levels > 0) {
             static const float bias[16] = { 0, -4, -2, -1 };
@@ -2892,6 +3054,7 @@ static void draw_batches(int upto) {
 }
 
 int rd_gl1_timed = 1;
+static void picture(GLuint name, float y0, float y1, float u1, float v0, float v1);
 
 void rd_gl1_draw_frame(RD_FRAME* f, const uint32_t* palette, const RD_FOG* fog_of) {
     uint64_t t0 = rd_gl1_timed ? SDL_GetPerformanceCounter() : 0;
@@ -2904,7 +3067,19 @@ void rd_gl1_draw_frame(RD_FRAME* f, const uint32_t* palette, const RD_FOG* fog_o
     if (frame_no % 64 == 0) {
         evict();
     }
+    if (shrink) {
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    }
     glViewport(0, 0, out_w, out_h);
+    win_kx = (float)out_w / RD_WIDTH, win_ky = (float)out_h / VIEW_H;
+    sfilt = sfilter && (win_kx < 1.0f || win_ky < 1.0f);
+    place_x[0] = 4.0 * win_kx, place_x[1] = 0.25 / win_kx;
+    place_y[0] = 4.0 * win_ky, place_y[1] = 0.25 / win_ky;
+    if (sfilt && !sfilt_said) {
+        sfilt_said = 1;
+        host_log("rd_gl1: the %dx%d window drawn straight, its flat corners placed and its small art filtered",
+                out_w, out_h);
+    }
     projection();
     if (ord_on) {
         glWindowOriginPND(upward ? GL_LOWER_LEFT : GL_UPPER_LEFT);
@@ -2917,6 +3092,9 @@ void rd_gl1_draw_frame(RD_FRAME* f, const uint32_t* palette, const RD_FOG* fog_o
     solid = INT_MAX;
     last_tri = NULL;
     if (!grow((void**)&verts, &maxverts, 6, sizeof *verts)) {
+        if (shrink) {
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        }
         return;
     }
     pointers();
@@ -2954,6 +3132,12 @@ void rd_gl1_draw_frame(RD_FRAME* f, const uint32_t* palette, const RD_FOG* fog_o
     }
     if (late && solid == nbatches) {
         background(1);
+    }
+    if (shrink) {
+        /* the picture's rows go up in its texture, as the GL draws them, unless drawn upward */
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glViewport(0, 0, win_w, win_h);
+        picture(fbo_tex, (float)crop, (float)(RD_HEIGHT - crop), 1.0f, upward ? 0.0f : 1.0f, upward ? 1.0f : 0.0f);
     }
     if (rd_gl1_timed) {
         rd_gl1_stats.us_draw = us_since(t0);
@@ -3043,37 +3227,50 @@ void rd_gl1_read(uint32_t* argb) {
     }
 }
 
-/* a picture made on the CPU (a front end's own screen), RD_WIDTH by RD_HEIGHT ARGB rows from the top, over the frame */
-void rd_gl1_show(const uint32_t* argb) {
+/* a window narrower than the game's picture (a CRT's visible area) as the screen shows it: the frame shown last, in
+   the middle with black around it, however it was drawn. Any other window as rd_gl1_read has it */
+void rd_gl1_read_shown(uint32_t* argb) {
+    enum { GL_FRONT = 0x0404, GL_BACK = 0x0405 };
+    void(GLCALL* read_buffer)(GLenum) = (void(GLCALL*)(GLenum))gl_proc("glReadBuffer");
+    int x, y, x0 = (RD_WIDTH - win_w) / 2, y0 = (RD_HEIGHT - win_h) / 2;
+    uint32_t* px;
+    if (win_w >= RD_WIDTH || win_h > RD_HEIGHT || (fbo != 0 && !shrink)) {
+        rd_gl1_read(argb);
+        return;
+    }
+    memset(argb, 0, RD_WIDTH * RD_HEIGHT * sizeof *argb);
+    if ((px = malloc((size_t)win_w * win_h * sizeof *px)) == NULL) {
+        return;
+    }
+    if (read_buffer != NULL) {
+        read_buffer(GL_FRONT);
+    }
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    glReadPixels(0, 0, win_w, win_h, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    if (read_buffer != NULL) {
+        read_buffer(GL_BACK);
+    }
+    for (y = 0; y < win_h; y++) {
+        const uint32_t* from = &px[(size_t)(win_h - 1 - y) * win_w];    /* the GL's rows from the bottom */
+        uint32_t* to = &argb[(y0 + y) * RD_WIDTH + x0];
+        for (x = 0; x < win_w; x++) {
+            to[x] = argb_to_rgba(from[x]);
+        }
+    }
+    free(px);
+}
+
+/* a texture over the view's rows y0 to y1, its part from 0, v0 at the left top to u1, v1 at the right bottom */
+static void picture(GLuint name, float y0, float y1, float u1, float v0, float v1) {
     static const COMBINE c = { GL_REPLACE, { GL_TEXTURE, GL_TEXTURE, GL_TEXTURE },
                                { GL_SRC_COLOR, GL_SRC_COLOR, GL_SRC_COLOR }, GL_REPLACE,
                                { GL_TEXTURE, GL_TEXTURE, GL_TEXTURE }, { GL_SRC_ALPHA, GL_SRC_ALPHA, GL_SRC_ALPHA } };
     static const int corner[6] = { 0, 1, 2, 0, 2, 3 };
-    static GLuint name;
-    static uint32_t* rgba;
     int i, u;
-    if (rgba == NULL && (rgba = malloc(RD_WIDTH * RD_HEIGHT * sizeof *rgba)) == NULL) {
-        return;
-    }
     if (!grow((void**)&verts, &maxverts, 6, sizeof *verts)) {
         return;
     }
-    for (i = 0; i < RD_WIDTH * RD_HEIGHT; i++) {
-        rgba[i] = argb_to_rgba(argb[i]);
-    }
-    if (name == 0) {
-        glGenTextures(1, &name);
-        bind(0, name);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1024, 512, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-    }
     bind(0, name);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, RD_WIDTH, RD_HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
-    glViewport(0, 0, out_w, out_h);
-    projection();
     for (u = 1; u < units && u < 3; u++) {
         unit_on(u, 0);
     }
@@ -3087,13 +3284,40 @@ void rd_gl1_show(const uint32_t* argb) {
         GV g;
         int k = corner[i];
         memset(&g, 0, sizeof g);
-        g.x = (float)bg_cx[k], g.y = (float)bg_cy[k], g.w = 1.0f;
-        g.u = g.x / 1024.0f, g.v = g.y / 512.0f;
+        g.x = (float)bg_cx[k], g.y = k < 2 ? y0 : y1, g.w = 1.0f;
+        g.u = k == 1 || k == 2 ? u1 : 0.0f, g.v = k < 2 ? v0 : v1;
         g.rgba = 0xFFFFFFFFu;
         put_vertex(VERT(i), &g);
     }
     pointers();
     glDrawArrays(GL_TRIANGLES, 0, 6);
+}
+
+/* a picture made on the CPU (a front end's own screen), RD_WIDTH by RD_HEIGHT ARGB rows from the top, over the frame */
+void rd_gl1_show(const uint32_t* argb) {
+    static GLuint name;
+    static uint32_t* rgba;
+    int i;
+    if (rgba == NULL && (rgba = malloc(RD_WIDTH * RD_HEIGHT * sizeof *rgba)) == NULL) {
+        return;
+    }
+    for (i = 0; i < RD_WIDTH * RD_HEIGHT; i++) {
+        rgba[i] = argb_to_rgba(argb[i]);
+    }
+    if (name == 0) {
+        glGenTextures(1, &name);
+        bind(0, name);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, shrink ? GL_LINEAR : GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, shrink ? GL_LINEAR : GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1024, 512, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    }
+    bind(0, name);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, RD_WIDTH, RD_HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    glViewport(0, 0, shrink ? win_w : out_w, shrink ? win_h : out_h);
+    projection();
+    picture(name, 0.0f, (float)RD_HEIGHT, RD_WIDTH / 1024.0f, 0.0f, RD_HEIGHT / 512.0f);
 }
 
 static GLuint small_texture(int w, const uint8_t* rgba) {
@@ -3166,7 +3390,7 @@ static int fbo_calls(void) {
         glUseProgram = glUseProgram != NULL ? glUseProgram : (void(GLCALL*)(GLuint))gl_proc("glUseProgramObjectARB");
         fbo_had = missing == 0 ? 1 : -1;
         if (missing > 0) {
-            fprintf(stderr, "rd_gl1: no framebuffer objects\n");
+            host_log("rd_gl1: no framebuffer objects");
         }
     }
     return fbo_had > 0;
@@ -3210,8 +3434,33 @@ static int offscreen_make(int width, int height) {
         }
         offscreen_free();
     }
-    fprintf(stderr, "rd_gl1: no framebuffer object of %d by %d\n", width, height);
+    host_log("rd_gl1: no framebuffer object of %d by %d", width, height);
     return 0;
+}
+
+/* smooth, and the window is smaller than the picture: the off-screen picture made, or the window drawn straight */
+static void shrink_make(void) {
+    int w = RD_WIDTH, h = RD_HEIGHT - 2 * crop;
+    shrink = 0;
+    if (!smooth || win_w > w || win_h > h || (win_w == w && win_h == h)) {
+        return;
+    }
+    if (!fbo_calls()) {
+        return;
+    }
+    active(0);
+    gs.u[0].tex = ~0u;          /* offscreen_make binds its texture past bind's notice */
+    if (!offscreen_make(w, h)) {
+        host_log("rd_gl1: no smoothing: the %dx%d window is drawn straight", win_w, win_h);
+        return;
+    }
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    out_w = w, out_h = h;
+    shrink = 1;
+    host_log("rd_gl1: drawn at %dx%d off screen and shrunk onto the %dx%d window, smoothed", w, h, win_w,
+            win_h);
 }
 
 unsigned rd_gl1_offscreen(int width, int height) {
@@ -3267,7 +3516,7 @@ int rd_gl1_init(RD_GL_PROC proc) {
 #define GL_GET(ret, name, args)                                                                                    \
     gl##name = (ret(GLCALL*) args)proc("gl" #name);                                                                \
     if (gl##name == NULL) {                                                                                         \
-        fprintf(stderr, "rd_gl1: no gl%s\n", #name);                                                               \
+        host_log("rd_gl1: no gl%s", #name);                                                                        \
         missing++;                                                                                                  \
     }
     GL_FUNCS(GL_GET)
@@ -3286,7 +3535,7 @@ int rd_gl1_init(RD_GL_PROC proc) {
     if (depth_bits < 16) {
         depth_bits = 16;
     }
-    fprintf(stderr, "rd_gl1: %s, %s, %s; %d units, depth %d bits, alpha %d, textures to %d\n",
+    host_log("rd_gl1: %s, %s, %s; %d units, depth %d bits, alpha %d, textures to %d",
             (const char*)glGetString(GL_VENDOR), (const char*)glGetString(GL_RENDERER),
             (const char*)glGetString(GL_VERSION), units, depth_bits, alpha_bits, max_tex);
     if (units < 2) {
@@ -3300,7 +3549,7 @@ int rd_gl1_init(RD_GL_PROC proc) {
                  strstr(e, "GL_PND_window_vertices") != NULL && glWindowOriginPND != NULL;
         clut_on = clut_want && e != NULL && strstr(e, "GL_EXT_paletted_texture") != NULL && glColorTableEXT != NULL;
         if (order_want || clut_want) {
-            fprintf(stderr, "rd_gl1: translucent order by the driver %s, palettes by the driver %s\n",
+            host_log("rd_gl1: translucent order by the driver %s, palettes by the driver %s",
                     ord_on ? "on" : order_want ? "not there" : "off", clut_on ? "on" : clut_want ? "not there" : "off");
         }
     }
@@ -3318,13 +3567,14 @@ int rd_gl1_init(RD_GL_PROC proc) {
     gs.u[0].tex = fog_tex;
     glGenTextures(NAMES, names);
     n_names = NAMES;
+    shrink_make();
     return 1;
 }
 
 void rd_gl1_quit(void) {
     int i;
     if (ord_frames > 0) {
-        fprintf(stderr, "rd_gl1: %lu of %lu frames ordered here, for a corner past 4096\n", ord_far, ord_frames);
+        host_log("rd_gl1: %lu of %lu frames ordered here, for a corner past 4096", ord_far, ord_frames);
     }
     for (i = 0; i < ngtex; i++) {
         glDeleteTextures(1, &gtex[i].name);
@@ -3352,6 +3602,10 @@ void rd_gl1_quit(void) {
     glDeleteTextures(n_names, names);
     n_names = 0;
     offscreen_free();
+    if (shrink) {
+        shrink = 0;
+        out_w = win_w, out_h = win_h;
+    }
     fbo_had = 0;            /* a new context's calls may be others */
     glUseProgram = NULL;
 }

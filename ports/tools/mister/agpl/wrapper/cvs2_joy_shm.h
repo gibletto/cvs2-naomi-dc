@@ -47,14 +47,22 @@ enum { CVS2_NET_OFF, CVS2_NET_CONNECTING, CVS2_NET_PLAYING, CVS2_NET_OVER };
 
 // the pause: running, paused, or not now (netplay, a replay, the test program)
 enum { CVS2_PAUSE_RUNNING, CVS2_PAUSE_PAUSED, CVS2_PAUSE_NET, CVS2_PAUSE_SCRIPT, CVS2_PAUSE_TEST };
-// the settings page: crop= (-1: none), then two acts, the defaults and a restart
+// the settings page: unlock= (1: all), volume= (0 to 100), crop= (-1: none), then three acts, the defaults, a
+// restart and the test menu opened
 #define CVS2_SETS 11                 // the arcade's settings, set_value[0] on (the game's test_settings.h, TS_*)
-enum { CVS2_SET_CROP = 13, CVS2_SET_DEFAULTS = 14, CVS2_SET_RESTART = 15 };
+// each as the test menu keeps it (JOIN 1: off; BATTLE -1 until the test menu's password opens it)
+enum { CVS2_SET_DIFFICULTY, CVS2_SET_DAMAGE, CVS2_SET_TIMER, CVS2_SET_SPEED, CVS2_SET_CONTINUE, CVS2_SET_JOIN,
+	CVS2_SET_EVENT, CVS2_SET_SOUND, CVS2_SET_DEMO, CVS2_SET_FREEPLAY, CVS2_SET_BATTLE };
+enum { CVS2_SET_UNLOCK = 11, CVS2_SET_VOLUME = 12, CVS2_SET_CROP = 13, CVS2_SET_DEFAULTS = 14, CVS2_SET_RESTART = 15,
+	CVS2_SET_TEST = 16 };
 #define CVS2_SETS_SHOWN   1          // set_value holds the arcade's settings
 #define CVS2_SETS_NET     2          // not now: netplay (both sides play the host's)
 #define CVS2_SETS_SCRIPT  4          // not now: a replay or a test runs
 #define CVS2_SETS_TEST    8          // not now: the test program is on
 #define CVS2_SETS_WAITING 16         // saved, taken at the game's next start (crop too)
 #define CVS2_SETS_DC      32         // the Dreamcast version: its settings are its own
+#define CVS2_SETS_VOLUME  64         // set_value has the volume
+#define CVS2_SETS_UNLOCK  128        // set_value has unlock and the game takes it (an older game doesn't)
+#define CVS2_SETS_TESTMENU 256       // the game opens its test menu when asked
 
 #endif

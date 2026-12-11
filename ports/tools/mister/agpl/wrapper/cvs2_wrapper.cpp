@@ -210,6 +210,8 @@ void pinedra_settings()
 		}
 		fclose(f);
 	}
+	// MiSTer's main restarts itself with its environment as each core loads, so a setting taken back must be
+	// cleared here too, or an old area would last until a reboot
 	if (area)
 	{
 		char v[16];
@@ -218,7 +220,13 @@ void pinedra_settings()
 		snprintf(v, sizeof(v), "%dx%d", ((640 * area + 50) / 100) & ~1, ((480 * area + 50) / 100) & ~1);
 		setenv("CVS2_PND_SIZE", v, 1);
 	}
+	else
+	{
+		unsetenv("PND_SAFE");
+		unsetenv("CVS2_PND_SIZE");
+	}
 	if (!splash) setenv("PND_SPLASH", "0", 1);
+	else unsetenv("PND_SPLASH");
 	logf("pinedra: area %d, logo %d", area, splash);
 }
 
@@ -426,14 +434,25 @@ void put_line(char *line, const char *left, const char *right)
 	snprintf(line + n, 32 - n, "%.*s", r, right);
 }
 
-int net_rows(char (*line)[32], int max, uint32_t *pick, int *raw)
+// s as two lines of up to 27 characters, broken at a space where it can be
+void split_said(const char *s, char *first, char *second)
+{
+	int n = (int)strlen(s), cut = n;
+	if (n > 27)
+	{
+		for (cut = 27; cut > 0 && s[cut] != ' '; cut--) {}
+		if (cut == 0) cut = 27;
+	}
+	snprintf(first, 32, "%.*s", cut, s);
+	snprintf(second, 32, "%.27s", s + cut + (s[cut] == ' '));
+}
+
+int net_rows(char (*line)[32], int max, menu_page_t *page)
 {
 	int n = 0;
-	*pick = 0;
-	*raw = 0;
 	if (g_net_editing)
 	{
-		*raw = 1;
+		page->raw = 1;
 		strcpy(line[n++], " The host's code:");
 		line[n++][0] = 0;
 		snprintf(line[n++], 32, "    %s", g_net_code);
@@ -449,11 +468,12 @@ int net_rows(char (*line)[32], int max, uint32_t *pick, int *raw)
 	}
 	if (g_net == NET_NONE)
 	{
-		*pick = 1 << 0 | 1 << 1 | 1 << 2 | 1 << 4 | 1 << 5;
+		page->pick = 1 << 0 | 1 << 1 | 1 << 2 | 1 << 5 | 1 << 6;
 		strcpy(line[n++], " Host a game");
 		strcpy(line[n++], " Join on this network");
 		strcpy(line[n++], " Join with a code");
 		snprintf(line[n++], 32, "    %s", g_net_code);
+		line[n++][0] = 0;
 		put_line(line[n++], "Mode:", g_net_delay_based ? "No rollback" : "Rollback");
 		strcpy(line[n++], " Input delay:");
 		snprintf(line[n++], 32, "    %s", kDelayNames[g_net_delay]);
@@ -475,13 +495,15 @@ int net_rows(char (*line)[32], int max, uint32_t *pick, int *raw)
 			else snprintf(line[n++], 32, " Always %d frames (%d ms):", g_net_delay - 3, (g_net_delay - 3) * 17);
 			strcpy(line[n++], g_net_delay <= 2 ? " corrections, on your side." : " your side only.");
 		}
-		if (g_net_said[0] && n + 3 < max)
+		if (g_net_said[0] && n + 3 <= max)
 		{
 			line[n++][0] = 0;
-			snprintf(line[n++], 32, " %.27s", g_net_said);
-			if (strlen(g_net_said) > 27) snprintf(line[n++], 32, " %.27s", g_net_said + 27);
+			char a[32], b[32];
+			split_said(g_net_said, a, b);
+			snprintf(line[n++], 32, " %s", a);
+			if (b[0]) snprintf(line[n++], 32, " %s", b);
 		}
-		else if (n + 4 < max)
+		else if (n + 4 <= max)
 		{
 			line[n++][0] = 0;
 			strcpy(line[n++], " Both players start a new");
@@ -548,7 +570,7 @@ int net_rows(char (*line)[32], int max, uint32_t *pick, int *raw)
 		}
 	}
 	line[n++][0] = 0;
-	*pick = 1u << n;
+	page->pick = 1u << n;
 	strcpy(line[n++], (st & 0xFF) == CVS2_NET_PLAYING ? " Leave the game" : " Cancel");
 	return n;
 }
@@ -583,8 +605,8 @@ int net_act(int row, int key)
 	case 0: if (key == MENU_KEY_SELECT) net_restart(NET_HOST); break;
 	case 1: if (key == MENU_KEY_SELECT) net_restart(NET_LAN); break;
 	case 2: if (key == MENU_KEY_SELECT) { g_net_editing = true; g_net_cursor = 0; } break;
-	case 4: g_net_delay_based = !g_net_delay_based; net_save(); break;
-	case 5:
+	case 5: g_net_delay_based = !g_net_delay_based; net_save(); break;
+	case 6:
 		g_net_delay = (g_net_delay + (key == MENU_KEY_LEFT ? kDelayChoices - 1 : 1)) % kDelayChoices;
 		net_save();
 		break;
@@ -649,33 +671,48 @@ int pause_act(int, int)
 	return MENU_EXTRA_CLOSE;
 }
 
-// The arcade's settings, as its test menu keeps them, on a page of their own: each saved as the test menu's SAVE &
-// EXIT saves it. The game takes them at its start (free play at once), so those say "(restart)", and the page has a
-// restart. Read only in netplay (both sides play the host's), a replay or the test menu. Battle type is there once the
-// test menu's password has opened it. Crop (cvs2.cfg's crop=, lines cut at the top and the bottom for HDMI) is there
-// in both versions and can change any time.
-struct SetLine { const char *name; int max; const char *const *words; int plus; };
+// The arcade's settings, as its test menu keeps them, on two pages of their own: each saved as the test menu's SAVE &
+// EXIT saves it. The game takes most of them at its start, so those have a "*" and the pages have a restart; free
+// play changes at once. Off in netplay (both sides play the host's), a replay or the test menu. Battle type is there
+// once the test menu's password has opened it. Volume (cvs2.cfg's volume=, at once) and crop (crop=, lines cut at the
+// top and the bottom for HDMI) can change any time, and unlock (unlock=all: the hidden fighters, from the next game
+// on) is there in both versions.
+struct SetLine { const char *name; int max; const char *const *words; int plus; bool restart; };
 const char *const kOffOn[] = { "Off", "On" };
 const char *const kOnOff[] = { "On", "Off" };
 const char *const kSounds[] = { "Mono", "Stereo" };
 const char *const kDemo[] = { "Full", "Half" };
 const char *const kBattles[] = { "Ratio", "3 on 3", "Single" };
-const SetLine kSetLines[CVS2_SETS] = {
-	{ "Difficulty (restart)", 7, nullptr, 1 },
-	{ "Damage (restart)", 3, nullptr, 1 },
-	{ "Timer speed (restart)", 3, nullptr, 1 },
-	{ "Game speed (restart)", 4, nullptr, 1 },
-	{ "Continue (restart)", 1, kOffOn, 0 },
-	{ "Join-in (restart)", 1, kOnOff, 0 },
-	{ "Event (restart)", 1, kOffOn, 0 },
-	{ "Sound (restart)", 1, kSounds, 0 },
-	{ "Demo sound (restart)", 1, kDemo, 0 },
-	{ "Free play", 1, kOffOn, 0 },
-	{ "Battle (restart)", -1, kBattles, 0 },   // its top is the password's: the game goes round
+const SetLine kSetLines[CVS2_SET_UNLOCK + 1] = {
+	{ "Difficulty", 7, nullptr, 1, true },
+	{ "Damage", 3, nullptr, 1, true },
+	{ "Timer speed", 3, nullptr, 1, true },
+	{ "Game speed", 4, nullptr, 1, true },
+	{ "Continue", 1, kOffOn, 0, true },
+	{ "Join-in", 1, kOnOff, 0, true },
+	{ "Event", 1, kOffOn, 0, true },
+	{ "Sound", 1, kSounds, 0, true },
+	{ "Demo sound", 1, kDemo, 0, true },
+	{ "Free play", 1, kOffOn, 0, false },
+	{ "Battle", -1, kBattles, 0, true },   // its top is the password's: the game goes round
+	{ "Unlock all", 1, kOffOn, 0, false },
 };
+
+// each page's lines: CVS2_SET_*s, gaps, and the line to the other page
+enum { SET_GAP = -1, SET_OTHER = -3 };      // apart from MENU_ROW_BACK
+const int kSetPage1[] = { CVS2_SET_DIFFICULTY, CVS2_SET_DAMAGE, CVS2_SET_TIMER, CVS2_SET_SPEED, CVS2_SET_BATTLE, SET_GAP,
+	CVS2_SET_FREEPLAY, CVS2_SET_CONTINUE, CVS2_SET_JOIN, CVS2_SET_EVENT, SET_GAP, SET_OTHER };
+const int kSetPage2[] = { CVS2_SET_SOUND, CVS2_SET_DEMO, CVS2_SET_VOLUME, SET_GAP, CVS2_SET_UNLOCK, CVS2_SET_CROP,
+	SET_GAP, CVS2_SET_TEST, CVS2_SET_DEFAULTS, SET_GAP, SET_OTHER };
+const int kSetPageDC[] = { CVS2_SET_VOLUME, CVS2_SET_UNLOCK, CVS2_SET_CROP };
+
 uint32_t g_set_serial;
 int g_set_pending = -1, g_set_pending_value;
 uint32_t g_set_shown;
+int g_set_page, g_set_pages = 1;
+int g_set_cursor = -1;            // after a page turn: SET_OTHER's line, or MENU_ROW_BACK
+int8_t g_set_start[16];           // the values the game runs with, to mark the ones changed since
+bool g_set_started;
 
 int set_value(int which)
 {
@@ -693,80 +730,140 @@ void set_ask(int which, int value)
 	logf("settings: %d asked for as %d", which, value);
 }
 
-int g_set_row[16];                // what each line of the page is: a CVS2_SET_*, or -1
+int g_set_row[16];                // what each line of the page is: a CVS2_SET_*, SET_OTHER, or SET_GAP
 
-int set_rows(char (*line)[32], int max, uint32_t *pick, int *raw)
+// a setting's line: its name, "*" when it waits for a restart, and its value, "(new)" when it's changed and waiting;
+// true for a "*"
+bool set_line(char *line, int which, uint32_t st)
+{
+	char name[24], w[24];
+	int v = set_value(which);
+	bool restart = which == CVS2_SET_CROP || (which <= CVS2_SET_UNLOCK && kSetLines[which].restart);
+	if (which == CVS2_SET_VOLUME) snprintf(name, sizeof(name), "Volume");
+	else if (which == CVS2_SET_CROP) snprintf(name, sizeof(name), "Crop*");
+	else snprintf(name, sizeof(name), "%s%s", kSetLines[which].name, restart ? "*" : "");
+	if (which == CVS2_SET_VOLUME) snprintf(w, sizeof(w), v ? "%d" : "Off", v);
+	else if (which == CVS2_SET_CROP) snprintf(w, sizeof(w), v ? "%d lines" : "Off", v);
+	else if (kSetLines[which].words)
+	{
+		int top = kSetLines[which].max >= 0 ? kSetLines[which].max : 2;
+		snprintf(w, sizeof(w), "%s", v >= 0 && v <= top ? kSetLines[which].words[v] : "?");
+	}
+	else snprintf(w, sizeof(w), "%d", v + kSetLines[which].plus);
+	if (restart && (st & CVS2_SETS_WAITING) && g_set_started && v != g_set_start[which])
+		strncat(w, " (new)", sizeof(w) - strlen(w) - 1);
+	put_line(line, name, w);
+	return restart;
+}
+
+int set_rows(char (*line)[32], int max, menu_page_t *page)
 {
 	uint32_t st = g_joy ? g_joy->set_state : 0;
 	bool off = (st & (CVS2_SETS_NET | CVS2_SETS_SCRIPT | CVS2_SETS_TEST)) || g_net != NET_NONE;
-	bool can = (st & CVS2_SETS_SHOWN) && !off;
-	int n = 0, crop = set_value(CVS2_SET_CROP), lines = 0;
-	*pick = 0;
-	*raw = 0;
-	for (int i = 0; i < 16; i++) g_set_row[i] = -1;
+	bool dc = st & CVS2_SETS_DC;
+	bool star = false;
+	int n = 0, other = -1, crop = set_value(CVS2_SET_CROP);
+	for (int i = 0; i < 16; i++) g_set_row[i] = SET_GAP;
 	if (!(st & (CVS2_SETS_SHOWN | CVS2_SETS_DC)))
 	{
 		strcpy(line[n++], " Not ready yet");
 		return n;
 	}
-	for (int i = 0; i < CVS2_SETS && (st & CVS2_SETS_SHOWN); i++) lines += set_value(i) >= 0;
-	if (st & CVS2_SETS_DC)
+	// what the game runs with: the values whenever nothing waits
+	if (g_joy && !(st & CVS2_SETS_WAITING) && (g_joy->set_taken & 0xFFFF) == (g_set_serial & 0xFFFF))
+	{
+		for (int i = 0; i < 16; i++) g_set_start[i] = g_joy->set_value[i];
+		g_set_started = true;
+	}
+	const int *list = kSetPageDC;
+	int count = sizeof(kSetPageDC) / sizeof(kSetPageDC[0]);
+	g_set_pages = dc ? 1 : 2;
+	if (g_set_page >= g_set_pages) g_set_page = 0;
+	if (dc)
 	{
 		strcpy(line[n++], " The Dreamcast version keeps");
-		strcpy(line[n++], " its settings in its own");
-		strcpy(line[n++], " Options menu.");
+		strcpy(line[n++], " its game settings in its");
+		strcpy(line[n++], " own Options menu.");
 		line[n++][0] = 0;
 	}
-	else
+	else if (g_set_page == 0) list = kSetPage1, count = sizeof(kSetPage1) / sizeof(kSetPage1[0]);
+	else list = kSetPage2, count = sizeof(kSetPage2) / sizeof(kSetPage2[0]);
+	for (int i = 0; i < count && n < max - 3; i++)
 	{
-		for (int i = 0; i < CVS2_SETS && n < max - 4; i++)
+		int which = list[i];
+		bool can = !off;
+		if (which == SET_GAP)
 		{
-			const SetLine &l = kSetLines[i];
-			int v = set_value(i), top = l.max >= 0 ? l.max : 2;
-			char w[16];
-			if (v < 0) continue;
-			if (l.words) snprintf(w, sizeof(w), "%s", v <= top ? l.words[v] : "?");
-			else snprintf(w, sizeof(w), "%d", v + l.plus);
-			put_line(line[n], l.name, w);
-			if (can) *pick |= 1u << n;
-			g_set_row[n++] = i;
+			if (n > 0 && line[n - 1][0]) line[n++][0] = 0;
+			continue;
 		}
-		if (can) *pick |= 1u << n;
-		g_set_row[n] = CVS2_SET_DEFAULTS;
-		strcpy(line[n++], " Default settings");
+		if (which == SET_OTHER)
+		{
+			put_line(line[n], g_set_page == 0 ? "Sound, unlock, test menu" : "Game rules, credits", "\x16");
+			other = n;
+			page->pick |= 1u << n;
+			g_set_row[n++] = SET_OTHER;
+			continue;
+		}
+		if (which < CVS2_SETS && set_value(which) < 0) continue;	// battle type, before the password
+		if (which == CVS2_SET_VOLUME && !(st & CVS2_SETS_VOLUME)) continue;
+		if (which == CVS2_SET_CROP && crop < 0) continue;
+		if (which == CVS2_SET_UNLOCK && !(st & CVS2_SETS_UNLOCK)) continue;
+		if (which == CVS2_SET_TEST && !(st & CVS2_SETS_TESTMENU)) continue;
+		if (which == CVS2_SET_TEST) strcpy(line[n], " Test menu");
+		else if (which == CVS2_SET_DEFAULTS) strcpy(line[n], " Default settings");
+		else star |= set_line(line[n], which, st);
+		// volume and crop only change how the game is shown and heard
+		if (which == CVS2_SET_VOLUME || which == CVS2_SET_CROP) can = true;
+		if (can) page->pick |= 1u << n;
+		else page->dim |= 1u << n;
+		g_set_row[n++] = which;
 	}
-	if (crop >= 0 && n < max - 2)
-	{
-		char w[16];
-		snprintf(w, sizeof(w), crop ? "%d lines" : "Off", crop);
-		put_line(line[n], "Crop (restart)", w);
-		*pick |= 1u << n;
-		g_set_row[n++] = CVS2_SET_CROP;
-	}
-	// a gap before the restart, where it fits
-	if (lines + 6 + off <= max) line[n++][0] = 0;
+	if (n > 0 && line[n - 1][0]) line[n++][0] = 0;
+	const char *page_no = g_set_pages > 1 ? (g_set_page ? "2/2" : "1/2") : "";
 	if (off)
+		put_line(line[n++], g_net != NET_NONE || (st & CVS2_SETS_NET) ? "Off in online play" :
+			st & CVS2_SETS_SCRIPT ? "Off during a replay" : "Off in the test menu", page_no);
+	else if (star || page_no[0]) put_line(line[n++], star ? "* needs a restart" : "", page_no);
+	// in netplay the restart leaves the session
+	if (!off || g_net != NET_NONE)
 	{
-		strcpy(line[n++], g_net != NET_NONE || (st & CVS2_SETS_NET) ? " Off during online play" :
-			st & CVS2_SETS_SCRIPT ? " Off while a replay plays" : " Off while the test menu is on");
-		if (g_net == NET_NONE || n >= max) return n;	// in netplay the restart leaves the session
+		page->pick |= 1u << n;
+		g_set_row[n] = CVS2_SET_RESTART;
+		strcpy(line[n++], st & CVS2_SETS_WAITING ? " Restart to take the changes" : " Restart the game");
 	}
-	*pick |= 1u << n;
-	g_set_row[n] = CVS2_SET_RESTART;
-	strcpy(line[n++], " Restart the game");
-	if ((st & CVS2_SETS_WAITING) && n < max) strcpy(line[n++], " to take the changes");
+	if (g_set_pages > 1) page->arrows = g_set_page ? OSD_ARROW_LEFT : OSD_ARROW_RIGHT;
+	if (g_set_cursor == SET_OTHER) page->cursor = other;
+	else if (g_set_cursor == MENU_ROW_BACK) page->cursor = n;
+	g_set_cursor = -1;
 	return n;
 }
 
 int set_act(int row, int key)
 {
-	int which = row >= 0 && row < 16 ? g_set_row[row] : -1;
-	if (which >= 0 && which < CVS2_SETS)
+	int which = row == MENU_ROW_BACK ? MENU_ROW_BACK : row >= 0 && row < 16 ? g_set_row[row] : SET_GAP;
+	// left or right where there's no value, or the other page's line chosen: the other page
+	bool turn = which == SET_OTHER || (key != MENU_KEY_SELECT && (which == MENU_ROW_BACK || which == CVS2_SET_TEST ||
+		which == CVS2_SET_DEFAULTS || which == CVS2_SET_RESTART));
+	if (turn)
+	{
+		if (g_set_pages < 2) return MENU_EXTRA_STAY;
+		g_set_page = (g_set_page + 1) % g_set_pages;
+		g_set_cursor = which == MENU_ROW_BACK ? MENU_ROW_BACK : SET_OTHER;
+		return MENU_EXTRA_DRAW;
+	}
+	if (which >= 0 && which <= CVS2_SET_UNLOCK)
 	{
 		int v = set_value(which), top = kSetLines[which].max + 1;
 		if (top <= 0) v += key == MENU_KEY_LEFT ? -1 : 1;	// the game goes round
 		else v = key == MENU_KEY_LEFT ? (v + top - 1) % top : (v + 1) % top;
 		set_ask(which, v);
+	}
+	else if (which == CVS2_SET_VOLUME)
+	{
+		// 5 a step, 0 to 100, not round: full volume never comes after none
+		int v = set_value(which) / 5 * 5 + (key == MENU_KEY_LEFT ? -5 : 5);
+		set_ask(which, v < 0 ? 0 : v > 100 ? 100 : v);
 	}
 	else if (which == CVS2_SET_CROP)
 	{
@@ -775,8 +872,13 @@ int set_act(int row, int key)
 		v = key == MENU_KEY_LEFT ? (v == 0 ? 120 : (v - 1) / 8 * 8) : (v >= 120 ? 0 : v / 8 * 8 + 8);
 		set_ask(which, v);
 	}
-	else if (which == CVS2_SET_DEFAULTS && key == MENU_KEY_SELECT) set_ask(CVS2_SET_DEFAULTS, 0);
-	else if (which == CVS2_SET_RESTART && key == MENU_KEY_SELECT)
+	else if (which == CVS2_SET_DEFAULTS) set_ask(CVS2_SET_DEFAULTS, 0);
+	else if (which == CVS2_SET_TEST)
+	{
+		set_ask(CVS2_SET_TEST, 0);
+		return MENU_EXTRA_CLOSE;
+	}
+	else if (which == CVS2_SET_RESTART)
 	{
 		if (g_net != NET_NONE) net_restart(NET_NONE);
 		else set_ask(CVS2_SET_RESTART, 0);
@@ -1104,8 +1206,9 @@ int main(int argc, char *argv[])
 			logf("netplay over: %s", g_net_said);
 			g_net = NET_NONE;
 			if (g_joy) g_joy->net_state = 0, g_joy->net_code[0] = 0;
-			char text[160];
-			snprintf(text, sizeof(text), "\n\n %.27s\n %.27s", g_net_said, strlen(g_net_said) > 27 ? g_net_said + 27 : "");
+			char text[160], a[32], b[32];
+			split_said(g_net_said, a, b);
+			snprintf(text, sizeof(text), "\n\n %s\n %s", a, b);
 			InfoMessage(text, 4000, "Netplay");
 			continue;
 		}

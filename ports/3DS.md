@@ -92,6 +92,8 @@ the next time you start the game. A newer version adds its new settings at the e
 - `wide = on`: use all 800 columns of the top screen, so the game's 640 show one to one. On by default on a New 3DS.
   The bottom screen's HI RES and LO RES buttons set this.
 - `pillars = off`: leave the side bars black.
+- `volume = 0` to `100`: the game's volume, under the console's own slider (100, the default, is the arcade's
+  own level).
 - `sound_limit = off`: let loud voices clip over the music, like the arcade board's own mix. It's on by default,
   which keeps the sound in range.
 - `country = usa` or `japan`: the arcade board's country, for both discs. By default (`auto`) GDL-0007A plays as

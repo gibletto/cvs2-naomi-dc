@@ -27,6 +27,7 @@
 #include "../nl/nl_port.h"
 #include "rd_gl1.h"
 #include "frame_log.h"
+#include "snd.h"
 #include "snd_drv.h"
 #include "../sdl/hunt.h"
 #include "../sdl/menu_font.h"
@@ -240,9 +241,10 @@ static void pause_frame(void) {
     pace();
 }
 
-/* The OSD's settings page: the arcade's settings as saved, set one at a time as the test menu saves them, crop=
-   from cvs2.cfg, and a restart to take them. The settings and the restart are off in netplay, while a replay or a
-   test plays, or in the test program; crop can change any time, since it only changes how the game is shown. */
+/* The OSD's settings page: the arcade's settings as saved, set one at a time as the test menu saves them, crop=,
+   volume= and unlock= from cvs2.cfg, a restart to take them, and the test program. The settings, unlock, the test
+   program and the restart are off in netplay, while a replay or a test plays, or in the test program; crop and the
+   volume can change any time, since they only change how the game is shown and heard. */
 static int restart_req, restart_fresh;
 
 /* crop= as cvs2.cfg has it now */
@@ -269,8 +271,20 @@ static void settings_poll(void) {
         snprintf(text, sizeof text, "%d", value < 0 ? 0 : value > RD_HEIGHT / 4 ? RD_HEIGHT / 4 : value);
         config_set("crop", text);
         host_log("settings: crop set to %s, taken at the next start", text);
+    } else if (asked && which == MISTER_SET_VOLUME) {
+        snd_save_volume(value);
+        host_log("settings: volume set to %d", snd_volume());
     } else if (asked && state != 0) {
         host_log("settings: not now");
+    } else if (asked && which == MISTER_SET_UNLOCK) {
+        /* each game takes it as it starts */
+        host_unlock = value != 0;
+        config_set("unlock", host_unlock ? "all" : "off");
+        host_log("settings: unlock set to %s, from the next game on", host_unlock ? "all" : "off");
+    } else if (asked && which == MISTER_SET_TEST && !dc) {
+        paused = pause_grab = 0;
+        test_req = 1;   /* the Test button, a frame's press */
+        host_log("settings: the test program");
     } else if (asked && which == MISTER_SET_RESTART) {
         /* a new crop needs the screen set up again, so the program starts again; otherwise only the game does */
         restart_req = 1;
@@ -291,6 +305,9 @@ static void settings_poll(void) {
     }
     state |= dc ? MISTER_SETS_DC : 0;
     values[MISTER_SET_CROP] = (int8_t)(crop >= 0 ? crop_saved() : -1);
+    values[MISTER_SET_VOLUME] = (int8_t)snd_volume();
+    values[MISTER_SET_UNLOCK] = (int8_t)(host_unlock != 0);
+    state |= MISTER_SETS_VOLUME | MISTER_SETS_UNLOCK | (dc ? 0 : MISTER_SETS_TESTMENU);
     state |= crop >= 0 && crop_saved() != crop ? MISTER_SETS_WAITING : 0;
     mister_settings_state(state, values, (int)sizeof values);
 }
@@ -916,7 +933,7 @@ static void gl_shot(unsigned n) {
     static uint32_t px[RD_WIDTH * RD_HEIGHT];
     char name[40];
     if (pending != 0) {
-        rd_gl1_read(px);
+        rd_gl1_read_shown(px);
         snprintf(name, sizeof name, "shot_%u.bmp", pending);
         save_bmp(name, px, RD_WIDTH, RD_HEIGHT);
         pending = 0;
@@ -950,7 +967,7 @@ static unsigned gl_pending;      /* the frame whose shot the GL frame gives next
 static void read_pending(void) {
     char name[40];
     if (gl_pending != 0) {
-        rd_gl1_read(frame);
+        rd_gl1_read_shown(frame);
         snprintf(name, sizeof name, "shot_%u.bmp", gl_pending);
         save_bmp(name, frame, RD_WIDTH, RD_HEIGHT);
         gl_pending = 0;
@@ -1057,6 +1074,60 @@ static void state_log(void) {
         }
     }
     fprintf(f, "%u %08x%08x%08x%08x\n", presented + 1, h[0], h[1], h[2], h[3]);
+}
+
+/* Late frames: a gap between frames over 1.5 of the game's, by one clock read a frame. A line for each minute that
+   had one, and the run's summary at the exit */
+static struct {
+    uint64_t last, minute_at, played;
+    unsigned frames, late, worst_at, minute_late, minute_worst_at;
+    uint32_t worst_us, minute_worst_us;
+} run;
+
+/* a pause or a restart: the gap after it isn't a late frame */
+static void frames_idle(void) {
+    run.last = 0;
+}
+
+static void frames_mark(void) {
+    uint64_t now = mister_us();
+    if (run.last != 0) {
+        uint32_t us = (uint32_t)(now - run.last);
+        run.played += now - run.last;
+        run.frames++;
+        if (us > 1.5e6 / mister_rate() && presented > 60) {     /* not the start's first second */
+            run.late++, run.minute_late++;
+            if (us > run.worst_us) {
+                run.worst_us = us, run.worst_at = presented;
+            }
+            if (us > run.minute_worst_us) {
+                run.minute_worst_us = us, run.minute_worst_at = presented;
+            }
+        }
+    }
+    run.last = now;
+    if (run.minute_at == 0) {
+        run.minute_at = now;
+    } else if (now - run.minute_at >= 60000000u) {
+        if (run.minute_late != 0) {
+            host_log("frames: %u late in the last minute, the worst %.1f ms at frame %u", run.minute_late,
+                     run.minute_worst_us / 1000.0, run.minute_worst_at);
+        }
+        run.minute_late = 0, run.minute_worst_us = 0, run.minute_at = now;
+    }
+}
+
+static void frames_report(void) {
+    double s = run.played / 1e6;
+    char worst[80] = "";
+    if (run.late != 0) {
+        snprintf(worst, sizeof worst, " (the worst %.1f ms at frame %u)", run.worst_us / 1000.0, run.worst_at);
+    }
+    host_log("exit: played %d:%02d, %u frames, %.2f a second, %u late%s", (int)s / 60, (int)s % 60, presented,
+             s > 0 ? run.frames / s : 0.0, run.late, worst);
+    if (nl_tex_clashes != 0) {
+        host_log("textures: %u hash matches told apart by their bytes", nl_tex_clashes);
+    }
 }
 
 void host_present(void) {
@@ -1332,10 +1403,24 @@ int main(int argc, char** argv) {
 #ifdef CVS2_OSC
     osc_init();
 #endif
+    mister_watch_start(mister_gl_driver_stats(), mister_gl_driver_version());
     for (;;) {
         uint64_t start, presenting, sounded, cpu, cpu_presenting;
         uint32_t waited;
         long major, minor, major_end, minor_end;
+        mister_turns++;
+        if (mister_turns == 600 && getenv("CVS2_DIAG_TEST") != NULL) {
+            /* the log's crash and freeze notes, tried: crash or stall */
+            if (strcmp(getenv("CVS2_DIAG_TEST"), "crash") == 0) {
+                volatile int* volatile nowhere = NULL;
+                *nowhere = 1;
+            } else {
+                uint64_t t = mister_us();
+                while (mister_us() - t < 7000000) {
+                    usleep(100000);     /* a sleep the watchdog's signal ends early: 7 s however it comes */
+                }
+            }
+        }
         pause_poll();
         settings_poll();
         if (restart_req && restart_fresh) {
@@ -1354,6 +1439,7 @@ int main(int argc, char** argv) {
             test_settings_started();
             rd_begin_frame();
             frame_start = 0;
+            frames_idle();
         }
         if (paused) {
             pause_frame();
@@ -1362,6 +1448,7 @@ int main(int argc, char** argv) {
             }
             frame_start = 0;
             gap.at = 0;
+            frames_idle();
             continue;
         }
         waited = mister_audio_wait_us;
@@ -1454,6 +1541,9 @@ int main(int argc, char** argv) {
             }
             test_release = 1;
             frame_start = 0;
+            frames_idle();
+        } else {
+            frames_mark();
         }
         span_add(T_GAME, sounded - start - (present_us - presenting));
         if (frame_start != 0) {
@@ -1491,6 +1581,8 @@ int main(int argc, char** argv) {
         net_report();
     }
 #endif
+    mister_watch_stop();
+    frames_report();
     mister_save_flush();
     mister_prof_stop();
 #ifdef CVS2_OSC

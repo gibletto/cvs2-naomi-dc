@@ -191,10 +191,10 @@ static SDL_AudioDeviceID find_output(const char* name) {
         id = ids[found];
     }
     if (id == 0) {
-        fprintf(stderr, "audio: audio_device = %s %s; the default instead. The outputs:\n", name,
+        host_log("audio: audio_device = %s %s; the default instead. The outputs:", name,
                 found >= 0 ? "names more than one output" : "isn't an output");
         for (i = 0; i < n; i++) {
-            fprintf(stderr, "audio:   %s\n", output_name(ids[i]));
+            host_log("audio:   %s", output_name(ids[i]));
         }
     }
     SDL_free(ids);
@@ -235,7 +235,7 @@ static int open_exclusive(const SDL_AudioSpec* want) {
             target = TARGET_EXCLUSIVE;
             SDL_SetAudioStreamGetCallback(dev, on_get, NULL);
             wx_start(dev, devwav != NULL ? on_played : NULL);
-            fprintf(stderr, "audio: exclusive, %s, %d Hz, %.1f ms (%d-bit%s)\n", info.name, info.rate, info.period_ms,
+            host_log("audio: exclusive, %s, %d Hz, %.1f ms (%d-bit%s)", info.name, info.rate, info.period_ms,
                     info.bits, info.is_float ? " float" : "");
             return 1;
         }
@@ -243,7 +243,7 @@ static int open_exclusive(const SDL_AudioSpec* want) {
         wx_close();
     }
     refused = 1;
-    fprintf(stderr, "audio: Warning: exclusive mode failed, audio may have additional latency (%s), shared instead\n",
+    host_log("audio: Warning: exclusive mode failed, audio may have additional latency (%s), shared instead",
             why);
     return 0;
 }
@@ -270,7 +270,7 @@ static void open_output(const char* name, int excl) {
 #endif
     dev = out_id != 0 ? SDL_OpenAudioDeviceStream(out_id, &want, NULL, NULL) : NULL;
     if (out_id != 0 && dev == NULL) {
-        fprintf(stderr, "audio: %s didn't open (%s); the default instead\n", output_name(out_id), SDL_GetError());
+        host_log("audio: %s didn't open (%s); the default instead", output_name(out_id), SDL_GetError());
         out_id = 0;
     }
     if (dev == NULL) {
@@ -288,7 +288,7 @@ static void open_output(const char* name, int excl) {
     }
     memset(&have, 0, sizeof have);
     SDL_GetAudioDeviceFormat(id, &have, &frames);
-    fprintf(stderr, "audio: %s%s, %d Hz, %d frames a period (%s)\n", out_id != 0 ? "" : "the default, ",
+    host_log("audio: %s%s, %d Hz, %d frames a period (%s)", out_id != 0 ? "" : "the default, ",
             output_name(out_id != 0 ? out_id : id), have.freq, frames, SDL_GetCurrentAudioDriver());
 }
 
@@ -410,7 +410,7 @@ int sdl_audio_on_default(void) {
 void sdl_audio_event(const SDL_Event* e) {
     if (e->type == SDL_EVENT_AUDIO_DEVICE_REMOVED && dev != NULL && out_id != 0 &&
         (e->adevice.which == out_id || e->adevice.which == SDL_GetAudioStreamDevice(dev))) {
-        fprintf(stderr, "audio: %s was removed; the default instead\n", output_name(out_id));
+        host_log("audio: %s was removed; the default instead", output_name(out_id));
         restart(NULL);
     }
 #ifdef EXCLUSIVE
@@ -496,13 +496,13 @@ void sdl_audio_close(void) {
     }
     if (dev) {
         if (getenv("CVS2_SNDDBG") != NULL) {
-            fprintf(stderr, "audio: %d frames played at %d Hz, %d dropped, %d ran dry, %d waited, queue %.2f to %.2f "
-                    "frames (%.2f at the end)\n", played, dev_rate, dropped, dry, waited, lo, hi, level);
+            host_log("audio: %d frames played at %d Hz, %d dropped, %d ran dry, %d waited, queue %.2f to %.2f "
+                    "frames (%.2f at the end)", played, dev_rate, dropped, dry, waited, lo, hi, level);
 #ifdef EXCLUSIVE
             if (aheads > 0) {
                 qsort(ahead, (size_t)aheads, sizeof ahead[0], by_value);
-                fprintf(stderr, "audio: queued to played, by the output's clock: least %.1f, median %.1f, most %.1f ms "
-                        "(%d frames)\n", ahead[0] * 1e3, ahead[aheads / 2] * 1e3, ahead[aheads - 1] * 1e3, aheads);
+                host_log("audio: queued to played, by the output's clock: least %.1f, median %.1f, most %.1f ms "
+                        "(%d frames)", ahead[0] * 1e3, ahead[aheads / 2] * 1e3, ahead[aheads - 1] * 1e3, aheads);
             }
 #endif
         }
@@ -609,8 +609,8 @@ void sdl_audio_frame(void) {
     {
         char why[200];
         if (exclusive && wx_failed(why, sizeof why)) {
-            fprintf(stderr, "audio: Warning: exclusive mode failed, audio may have additional latency (%s), shared "
-                    "instead\n", why);
+            host_log("audio: Warning: exclusive mode failed, audio may have additional latency (%s), shared "
+                    "instead", why);
             refused = 1;
             reopen(now_name, 0);
             if (!dev) {
@@ -646,7 +646,7 @@ void sdl_audio_frame(void) {
         if (reopened) {
             reopened = 0;
         } else if (dry++ > 0 && getenv("CVS2_SNDDBG") != NULL) {
-            fprintf(stderr, "audio: ran dry after %d frames\n", played);
+            host_log("audio: ran dry after %d frames", played);
         }
     } else if (frames > 4 * target) {
         level = target;

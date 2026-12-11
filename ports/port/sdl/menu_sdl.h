@@ -1,5 +1,5 @@
 /*
- * menu_sdl.h  The controls screen (menu_sdl.c)
+ * menu_sdl.h  The F1 menu (menu_sdl.c)
  */
 
 #ifndef MENU_SDL_H
@@ -13,6 +13,8 @@
 int menu_active(void);
 int menu_event(const SDL_Event* e);         /* 1 when it took the event */
 void menu_open_join(const char* code);      /* netplay's page over the game, the code filled in */
+enum { MENU_ASK_NONE, MENU_ASK_TEST, MENU_ASK_RESTART };
+int menu_take_ask(void);                    /* what the menu asked for as it closed, once: MENU_ASK_* */
 enum { RENDERER_SOFT, RENDERER_GL, RENDERER_GPU };
 int renderer_gpu(void);                     /* main_sdl.c */
 int renderer_kind(void);                    /* RENDERER_SOFT, _GL or _GPU */

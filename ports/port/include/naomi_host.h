@@ -321,6 +321,7 @@ const char* config_get(const char* key);             /* cvs2.cfg's, or NULL */
 double config_rate(void);                            /* the game's frames a second: rate, or CVS2_FPS; 0 unpaced */
 int config_on(const char* key);                      /* cvs2.cfg's key: 1 on, 0 off, -1 auto or not set */
 const char* host_save_path(const char* name);
+extern FILE* host_log_file;     /* set, host_log writes a copy there too */
 void config_set(const char* key, const char* value); /* and saves cvs2.cfg */
 int start_game(void);
 int switch_game(void);              /* to the other one, when its data was found */

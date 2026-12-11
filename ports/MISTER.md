@@ -103,7 +103,7 @@ and leave your lines alone.
   by default)
 - `unlock = all`: open every hidden fighter, from the next start. On the arcade that's Evil Ryu, Orochi Iori, Shin
   Akuma and God Rugal; on the Dreamcast, Shin Akuma, God Rugal, the hidden stages and the options' secrets. The
-  memory card only keeps what you've really won.
+  memory card only keeps what you've really won. It's also on the Game settings page below.
 - `osc = HOST:PORT`: send the fight's state over the network, for a scoreboard or stage lights on another machine
   (OSC.md in the source lists the messages). Off by default.
 - `crop = 24`: cut lines off the top and bottom (any number up to 120), so the rest fills more of an HDMI screen.
@@ -119,12 +119,19 @@ The game adds these lines at the end of the OSD's page:
 
 - **Pause** stops the game, with PAUSED on screen and the sound off, until you pick **Resume** (same line) or press
   the Pause button. Not in netplay, while a replay plays, or in the test program.
-- **Game settings** has the arcade test program's settings: difficulty, damage, timer speed, game speed, continue,
-  join-in, event, sound, demo sound and free play, and the battle type once the test program's password has opened
-  it. They're saved the same way the test program saves them. Free play changes straight away. The rest only take
-  effect when the game starts, so they say "(restart)": change one, then pick **Restart the game** at the bottom
-  of the page. They can't be changed during netplay. The Dreamcast version keeps its settings in its own Options.
-  **Crop** (above) is on this page in both versions.
+- **Game settings** has the arcade test program's settings, on two pages. They're saved the same way the test
+  program saves them.
+  - Page 1, the game rules: difficulty, damage, timer speed and game speed, then free play, continue, join-in and
+    event. The battle type is there too once the test program's password has opened it.
+  - Page 2: sound, demo sound and **Volume** (0 to 100, `volume` in `cvs2.cfg`), then **Unlock all** (`unlock`,
+    above), **Crop** (above), **Test menu** (opens the arcade's test program) and **Default settings**.
+
+  To change page, pick the line above the footnote, or press left or right on Back. Free play and the volume change
+  straight away. Unlock all opens the fighters from the next game. The settings marked `*` take effect when the
+  game starts. Change one and it shows "(new)", then pick **Restart to take the changes** at the bottom of
+  the page. Settings you can't change right now are greyed out: in netplay, while a replay plays, or in the test
+  program. The Dreamcast version keeps its game settings in its own Options, so its page has just the volume,
+  unlock all and crop.
 - **Netplay**, below.
 - **Restart the game** starts just the game again, not the MiSTer. In netplay it leaves the session first.
 

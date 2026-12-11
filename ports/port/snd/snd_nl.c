@@ -114,6 +114,41 @@ int snd_enabled(void) {
     return sound_on;
 }
 
+/* the player's volume: cvs2.cfg's volume, 0 to 100 (100 when not set), as a gain of (volume / 100) squared, Q15.
+   It turns the mix down after the board's: in WASAPI's exclusive mode some cards ignore Windows' own volume */
+static int volume = -1;
+static int32_t volume_gain = 32768;
+
+int snd_volume(void) {
+    if (volume < 0) {
+        const char* v = config_get("volume");
+        snd_set_volume(v != NULL ? atoi(v) : 100);
+    }
+    return volume;
+}
+
+void snd_set_volume(int percent) {
+    volume = percent < 0 ? 0 : percent > 100 ? 100 : percent;
+    volume_gain = volume * volume * 32768 / 10000;
+}
+
+void snd_save_volume(int percent) {
+    char text[8];
+    snd_set_volume(percent);
+    snprintf(text, sizeof text, "%d", volume);
+    config_set("volume", text);
+}
+
+static void turn_down(int16_t* s, uint32_t n) {
+    int32_t g = volume_gain;
+    uint32_t i;
+    if (g < 32768) {
+        for (i = 0; i < n * 2; i++) {
+            s[i] = (int16_t)(s[i] * g >> 15);
+        }
+    }
+}
+
 uint8_t* snd_sh4_ptr(uint32_t sh4_addr) {
     snd_sync();
     return aica_sh4_ptr(sh4_addr);
@@ -408,6 +443,7 @@ int32_t nlsndInit(const void* driver, int32_t mode) {
     memcpy(&info, d + 0xC8, 4);
     ring = MB_RING;
     used = 0;
+    snd_volume();
     inited = 1;
     /* what the driver gives the packs (it writes this to MEM_SIZE): the RAM above its own work, less 16 KB */
     mem_size = ram_size - (base - NLSND_RAM) - 0x4000;
@@ -1163,6 +1199,7 @@ int snd_frame(const int16_t** out) {
         } else {
             memcpy(frame_buf, mix_buf, n * 4);
         }
+        turn_down(frame_buf, n);
     }
     *out = frame_buf;
     return (int)n;
@@ -1186,6 +1223,7 @@ static int frame_extra_mixed(const int16_t** out) {
     frac += AICA_RATE * base_us;
     frac -= n * 1000000u;
     aica_render_with(frame_buf, (int)n, extra_buf);
+    turn_down(frame_buf, n);
     *out = frame_buf;
     return (int)n;
 }
@@ -1205,6 +1243,7 @@ int snd_frame_extra(const int16_t** out) {
     n = frac / 1000000u;
     frac -= n * 1000000u;
     aica_render(frame_buf, (int)n);
+    turn_down(frame_buf, n);
     *out = frame_buf;
     return (int)n;
 }

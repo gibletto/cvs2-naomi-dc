@@ -66,10 +66,21 @@ int mister_log_line(const char* fmt, va_list ap);   /* port/mister/mister_log.c:
 #endif
 
 void (*host_crumb)(const char* what);
+FILE* host_log_file;    /* a copy of the log, written as it goes (the PC's cvs2.log) */
 
 void host_log(const char* fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
+    if (host_log_file != NULL) {
+        /* one write a line, so that two threads' lines don't run into each other */
+        char line[2048];
+        va_list copy;
+        va_copy(copy, ap);
+        vsnprintf(line, sizeof line, fmt, copy);
+        va_end(copy);
+        fprintf(host_log_file, "%s\n", line);
+        fflush(host_log_file);
+    }
 #ifdef __3DS__
     if (ctr_log_line(fmt, ap)) {
         va_end(ap);

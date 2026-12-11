@@ -49,6 +49,7 @@ typedef int SOCKET;
 #endif
 #endif
 
+#include "naomi_host.h"
 #include "net_udp.h"
 
 #define PACKET_MOST 1400    /* larger ones are dropped: GekkoNet's are far smaller */
@@ -497,10 +498,10 @@ GekkoNetAdapter* net_udp_open(unsigned short port) {
     s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (s == INVALID_SOCKET) {
         int e = errno < 0 ? -errno : errno;     /* libctru's are negated */
-        fprintf(stderr, "netplay: no socket (errno %d, %s)\n", e, strerror(e));
+        host_log("netplay: no socket (errno %d, %s)", e, strerror(e));
 #ifdef __3DS__
         if (!wifi) {
-            fprintf(stderr, "netplay: the system says it isn't on Wi-Fi\n");
+            host_log("netplay: the system says it isn't on Wi-Fi");
             why = "this 3DS isn't connected to Wi-Fi.";
         }
 #endif
@@ -523,7 +524,7 @@ GekkoNetAdapter* net_udp_open(unsigned short port) {
 #endif
         bound = bind_port(port);
     if (!bound) {
-        fprintf(stderr, "netplay: port %u not bound (%s)\n", port, strerror(errno));
+        host_log("netplay: port %u not bound (%s)", port, strerror(errno));
         net_udp_close();
         return NULL;
     }

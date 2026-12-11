@@ -19,6 +19,7 @@
 #include "input_sdl.h"
 #include "menu_sdl.h"
 #include "netmenu_sdl.h"
+#include "diag.h"
 #include "rd.h"
 
 static SDL_Window* win;
@@ -42,6 +43,7 @@ static int screens(void) {
 /* drawn again only when something changed: a frame shown waits for the display, which the ping would count */
 static int waiting(void) {
     SDL_Event ev;
+    diag_turn();
     while (SDL_PollEvent(&ev)) {
         input_event(&ev);   /* the controllers found at the start come as events */
         if (page_window_event(&ev)) {
@@ -82,6 +84,7 @@ void net_said(const char* text, int back) {
     redraw = 1;
     for (;;) {
         SDL_Event ev;
+        diag_turn();
         while (SDL_PollEvent(&ev)) {
             input_event(&ev);
             if (page_window_event(&ev)) {
@@ -270,7 +273,7 @@ void net_relaunch_go(char** argv) {
             DeleteProcThreadAttributeList(si.lpAttributeList);
             if (!started) {
                 STARTUPINFOW plain;
-                fprintf(stderr, "netplay: starting again with the output kept failed (%lu)\n", GetLastError());
+                host_log("netplay: starting again with the output kept failed (%lu)", GetLastError());
                 memset(&plain, 0, sizeof plain);
                 plain.cb = sizeof plain;
                 started = CreateProcessW(exe, line + 1, NULL, NULL, FALSE, 0, NULL, NULL, &plain, &pi);

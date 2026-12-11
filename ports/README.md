@@ -150,7 +150,7 @@ buttons are its X Y L A B R. A `gamecontrollerdb.txt` next to the executable add
 
 | Key                          |                                                                   |
 |------------------------------|-------------------------------------------------------------------|
-| F1, or Back + right shoulder | the controls screen, over the paused game                         |
+| F1, or Back + right shoulder | the menu, controls, settings and netplay, over the paused game     |
 | F2                           | the arcade's test button, which opens its test program            |
 | 9                            | the arcade's service button                                       |
 | F3                           | game and drawing time per frame, and the frame rate               |
@@ -159,10 +159,11 @@ buttons are its X Y L A B R. A `gamecontrollerdb.txt` next to the executable add
 | F11, Alt+Enter               | full screen, `desktop` or `exclusive` (F1's FULL SCREEN)          |
 | Escape                       | quit                                                              |
 
-On the controls screen, Enter sets a control from the next key or button you press, Delete puts its default back, and
-Escape closes it. It also has the picture, scaling and full screen settings, the arcade disc, the sound, and the
-arcade's free play or the Dreamcast's unlock. `cvs2.cfg` keeps the controls one per line (`p1 b1 = key:A, pad:x`),
-along with the settings and the window size.
+The F1 menu has three tabs; Tab or a shoulder button changes the tab, and Shift+Tab goes back. On CONTROLS, Enter sets a
+control from the next key or button you press, Delete puts its default back, and Escape closes the menu. SETTINGS has
+the picture, scaling and full screen settings, the sound, the arcade's free play, unlock all, the Dreamcast's language,
+the arcade disc, the test program and a restart. NETPLAY hosts or joins a game. `cvs2.cfg` keeps the controls one per
+line (`p1 b1 = key:A, pad:x`), along with the settings and the window size.
 
 F2 runs the arcade's own test program (the game's settings, its book-keeping and the board's tests). Its EXIT goes
 back to the game.

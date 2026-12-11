@@ -123,6 +123,7 @@ typedef struct {
     uint32_t used, gen;
     int next;                       /* in its bucket, -1 last */
     int full;
+    int kind;
     uint8_t texels[RD_TILE * RD_TILE];  /* a byte each, as rd.h keeps PAL4 */
     uint32_t pal[16];
 } PSLOT;
@@ -163,7 +164,7 @@ static uint64_t contents_key(const uint8_t* texels, const uint32_t* pal) {
     return h ^ h >> 29;
 }
 
-int rd_gl1_pool(const RD_TEXTURE* t, int palette, uint32_t frame, int* slot) {
+int rd_gl1_pool(const RD_TEXTURE* t, int palette, int kind, uint32_t frame, int* slot) {
     const uint8_t* texels = t->texels;
     uint32_t pal[16];
     uint64_t key;
@@ -175,11 +176,12 @@ int rd_gl1_pool(const RD_TEXTURE* t, int palette, uint32_t frame, int* slot) {
     for (i = 0; i < 16; i++) {
         pal[i] = rd_gl1_pal[(palette + i) & 1023];
     }
-    key = contents_key(texels, pal);
+    key = contents_key(texels, pal) + (uint64_t)kind * 0x9E3779B97F4A7C15ull;
     b = (int)(key & (POOL_HASH - 1));
     for (i = pool_head[b]; i >= 0; i = pool[i].next) {
         e = &pool[i];
-        if (e->key == key && memcmp(e->texels, texels, sizeof e->texels) == 0 && memcmp(e->pal, pal, sizeof pal) == 0) {
+        if (e->key == key && e->kind == kind && memcmp(e->texels, texels, sizeof e->texels) == 0 &&
+            memcmp(e->pal, pal, sizeof pal) == 0) {
             e->used = frame;
             *slot = i;
             return 0;
@@ -205,6 +207,7 @@ int rd_gl1_pool(const RD_TEXTURE* t, int palette, uint32_t frame, int* slot) {
         *p = e->next;
     }
     e->key = key;
+    e->kind = kind;
     e->full = 1;
     e->used = frame;
     e->gen++;

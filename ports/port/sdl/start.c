@@ -215,9 +215,17 @@ static const struct {
       "programs on that output are silent while the game holds it, back while it is paused or not in front. Where\n"
       "it's refused (another program holds the output exclusively, or the output can't take the game's rate beside\n"
       "what it already plays) or fails, the output is shared, and the log says why (F1's SOUND MODE sets it too)" },
+    { "volume", "100", ON_PC, NEEDS_ANY,
+      "The game's volume, 0 (off) to 100 (the arcade's own level). In exclusive mode some sound cards ignore\n"
+      "Windows' volume, so turn the game down here (F1's SOUND VOLUME sets it too)" },
     { "sound_limit", "on", ON_HELD | ON_PSP, NEEDS_ANY,
       "The sound kept within range where loud voices meet the music: on, or off for the board's own mix, which clips\n"
       "there" },
+    { "volume", "100", ON_3DS, NEEDS_ANY,
+      "The game's volume under the console's own slider, 0 (off) to 100 (the arcade's own level)" },
+    { "volume", "100", ON_MISTER | ON_PSP, NEEDS_ANY,
+      "The game's volume, 0 (off) to 100 (the arcade's own level). The OSD's Game settings or the PSP's options set\n"
+      "it too" },
     { "language", "en", ON_PC, NEEDS_DC,
       "The Dreamcast's language with the English translation patch 1.2's .dcp there: en or ja. Unset, the game asks\n"
       "once (F1's DC LANGUAGE sets it too)" },
@@ -594,7 +602,7 @@ int pick_why(void) {
 }
 
 static void front_tell(const char* title, const char* text) {
-    fprintf(stderr, "%s\n%s\n", title, text);
+    host_log("%s\n%s", title, text);
     snprintf(told, sizeof told, "%s", text);
 #ifdef __3DS__
     if (getenv("CVS2_FRAMES") == NULL) {   /* a test run shows no boxes */
@@ -617,7 +625,7 @@ static int ask(const char* const path[MODES]) {
              "Which do you want to play? " CONFIG " keeps the choice (mode=); --arcade or --dc picks one for a run.",
              path[ARCADE], path[DC]);
     if (getenv("CVS2_FRAMES") != NULL) {
-        fprintf(stderr, "%s\n", text);
+        host_log("%s", text);
         return -1;
     }
 #if defined(__3DS__)

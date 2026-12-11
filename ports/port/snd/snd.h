@@ -15,6 +15,9 @@ int snd_enabled(void);                      /* CVS2_SOUND=0 turns it off */
 int snd_frame(const int16_t** out);         /* a frame's stereo samples (about 736), made once a frame */
 void snd_close(void);                       /* at the end: CVS2_SNDDBG's timing */
 void snd_free(void);                        /* at a restart: the sound RAM given back */
+int snd_volume(void);                       /* the player's volume, 0 to 100: cvs2.cfg's volume, else 100 */
+void snd_set_volume(int percent);           /* at once, not saved */
+void snd_save_volume(int percent);          /* at once, and saved in cvs2.cfg */
 
 /* a frame made on another thread: snd_prepare after the game's frame, then snd_frame there; every sound call
    first calls snd_sync, and fn waits for that frame */

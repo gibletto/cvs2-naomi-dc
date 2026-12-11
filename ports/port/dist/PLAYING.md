@@ -42,9 +42,14 @@ game's own window, so it works with a controller in Steam's Game Mode.
 | start           | 1               | 2               |
 
 - 5: coin. 9: service.
-- F1: the menu. Change the controls and every picture and sound setting here. On a pad, hold the right shoulder and
-  press Back. In the controls screen, press Enter on a control and then the key or button you want. Delete puts it
-  back to its default, and Escape closes the screen.
+- F1: the menu, on three tabs. On a pad, hold the right shoulder and press Back. Tab, or a shoulder button on a pad,
+  changes the tab. Shift+Tab goes back. Escape (B on a pad) closes the menu.
+  - CONTROLS: press Enter on a control and then the key or button you want. Delete puts it back to its default.
+    DEFAULT CONTROLS puts back all of one player's.
+  - SETTINGS: the picture, the sound, free play, UNLOCK ALL, the test menu and a restart. A setting marked `*` takes
+    effect from the next start. Change one and it shows (NEW), and RESTART THE GAME becomes RESTART TO TAKE THE
+    CHANGES.
+  - NETPLAY: host or join a game, and its mode and input delay (see [Netplay](#netplay)).
 - F2: the arcade's test button. It opens the arcade's own test menu (its settings, book-keeping and board tests),
   using player 1's controls. Pick EXIT to go back to the game.
 - F3: frame times.
@@ -178,14 +183,13 @@ Fightcade's board is set to Japan. Changing the country resets the arcade's own 
 
 ### Unlock (`unlock`)
 
-`unlock = all` (or `on`, `yes`, `1`) opens everything the game keeps hidden, from the next game on. `earned` (the
-default, also `off`) keeps only what you've won. The log says which one each game is using.
+`unlock = all` (or `on`, `yes`, `1`, or F1's UNLOCK ALL) opens everything the game keeps hidden, from the next game
+on. `earned` (the default, also `off`) keeps only what you've won. The log says which one each game is using.
 
 - On the arcade: Evil Ryu, Orochi Iori, Shin Akuma and God Rugal on the select screen. The arcade never lets anyone
-  pick them. Set this one in `cvs2.cfg` (or start the game with `CVS2_UNLOCK=1` set), since F1's row on the
-  arcade is free play.
-- On the Dreamcast (F1's UNLOCK too): Shin Akuma, God Rugal, the two hidden stages and the options' secrets, like
-  groove edit, the extra options and the full music test.
+  pick them.
+- On the Dreamcast: Shin Akuma, God Rugal, the two hidden stages and the options' secrets, like groove edit, the
+  extra options and the full music test.
 
 Your memory card still only keeps what you really won. A groove saved over 4000 points stays out of network games,
 as in the original.
@@ -211,11 +215,14 @@ Redump has it. Any other disc, or one that's already patched, plays as it is.
 scoreboard, stage lights or visuals. It sends each side's character, health, gauges, groove and rounds, plus the
 clock. It's off by default. OSC.md in the source lists the messages.
 
-### Console (Windows)
+### The log
 
-`console = yes` opens a console window next to the game showing what it reports: the data it found, the controllers,
-and why it stopped, if it does. Started from a terminal, it writes there anyway. To save it to a file, run
-`cvs2.exe > log.txt 2>&1` in cmd, or `.\cvs2.exe 2>&1 | Out-File log.txt` in PowerShell.
+Each run writes `cvs2.log` next to the game: the data it found, the renderer, the controllers, and why it stopped, if
+it does. The run before is kept as `cvs2.old.log`. If the game freezes for 5 seconds or more, the log says where it
+was stuck. If it crashes, the log says where, and on Windows `cvs2-crash.dmp` is written next to it. Attach `cvs2.log`
+(and `cvs2-crash.dmp`, if there is one) to a bug report.
+
+`console = yes` (Windows) also opens a console window showing the log as it's written. Off by default.
 
 ## Netplay
 
@@ -229,14 +236,14 @@ F9 and the pause are off during a match; Escape leaves.
 
 Only play with people you trust. Going through a relay (below) also hides your address from them.
 
-**From the game:** press F1 and pick **Netplay**.
+**From the game:** press F1 and go to the **NETPLAY** tab.
 
 - **Host:** the game restarts and waits, showing your code. Ctrl+C (or Y on a pad) copies it. Send it to the other
   player. On the same network they don't need it.
 - **Join on this network:** joins the first game hosted on your network.
 - **Join with code or IP:** paste (Ctrl+V) or type the host's code, or an `IP:PORT`, and press Enter. On a pad, press
   A, then build the code one character at a time with up and down. A code you copied earlier is already filled in.
-- **Mode** and **Delay:** see "Which settings?" below. The defaults suit most matches.
+- **Mode** and **Input delay:** see "Which settings?" below. The defaults suit most matches.
 
 If a router blocks the joining player, their screen shows a code of its own. The host pastes it into **Their code**,
 and then both routers let each other through.
@@ -246,8 +253,8 @@ and then both routers let each other through.
 
 - `cvs2 --host` or `cvs2 --host PORT`: host.
 - `cvs2 --join CODE`, `cvs2 --join IP:PORT` or `cvs2 --join lan`: join.
-- `cvs2 cvs2://join/CODE`: opens the Netplay page with the code filled in. Press Enter to join. A `cvs2://` link
-  handler can pass this to the game.
+- `cvs2 cvs2://join/CODE`: opens the F1 menu's NETPLAY tab with the code filled in. Press Enter to join. A
+  `cvs2://` link handler can pass this to the game.
 
 **In `cvs2.cfg`**, for a machine that should always host or join:
 
@@ -279,7 +286,7 @@ a lag switch.
 
 **Which settings?**
 
-Leave Mode on **Rollback** and Delay on **Auto**. That suits a LAN, a good connection and a far one.
+Leave Mode on **Rollback** and Input delay on **Auto**. That suits a LAN, a good connection and a far one.
 
 In rollback, your input shows after a few frames of delay. The game guesses the other player's input until it
 arrives, and corrects the picture if the guess was wrong.
@@ -296,8 +303,8 @@ Your delay only changes your own screen. The other player's game is the same wha
 choose your own.
 
 **No rollback** makes each frame wait for the other player's input. Nothing is ever corrected, but a late packet
-pauses the game. It's for a wired LAN tournament, with Delay on 1. If either side picks it, both play it, with the
-longer of the two delays. A 3DS always plays this way.
+pauses the game. It's for a wired LAN tournament, with Input delay on 1. If either side picks it, both play it, with
+the longer of the two delays. A 3DS always plays this way.
 
 Both play at the slower side's speed.
 
@@ -310,19 +317,21 @@ Linux packages come with one too.
 The sound comes from the game's own sound driver, just like the board. Where loud voices meet the music, the board's
 mix clips.
 
-- `sound_limit = on` (or F1's SOUND LIMIT): keeps the sound from clipping. Off by default, so you hear the board's
+- `sound_limit = on` (or F1's LIMIT): keeps the sound from clipping. Off by default, so you hear the board's
   mix exactly.
-- `audio_device` (or F1's SOUND OUTPUT): plays on another output. Give its name, or any part of the name that only
+- `audio_device` (or F1's OUTPUT): plays on another output. Give its name, or any part of the name that only
   that output has. If it's missing or unplugged, the default output plays and the log lists the names.
-- `audio_exclusive` (Windows, or F1's SOUND MODE): `on` (default) takes the output for the game alone, for less
+- `audio_exclusive` (Windows, or F1's MODE): `on` (default) takes the output for the game alone, for less
   delay. `off` shares it.
+- `volume` (or F1's VOLUME): from 0 (off) to 100 (the default). In exclusive mode some sound cards ignore
+  Windows' volume, so turn the game down here.
 - To start with no sound at all, set `CVS2_SOUND=0` before running the game.
 
 In exclusive mode, other programs on that output go quiet while you play, and come back when the game is paused (F1)
 or in the background. You don't need to close an ASIO host on the same card.
 
 Sometimes exclusive mode is refused, for example when another program already holds the output or it's running at a
-different sample rate. The game then shares the output, and the log says why. F1's SOUND MODE shows EXCLUSIVE, SHARED
+different sample rate. The game then shares the output, and the log says why. F1's MODE shows EXCLUSIVE, SHARED
 or SHARED (EXCLUSIVE REFUSED).
 
 ## As the arcade
@@ -339,7 +348,7 @@ renderer = gpu
 resolution = 1
 aa = 1
 hud = arcade
-# your sound card's own output, as F1's SOUND OUTPUT or the log names it, e.g.
+# your sound card's own output, as F1's OUTPUT or the log names it, e.g.
 audio_device = Output 1/2
 audio_exclusive = on
 ```
@@ -349,8 +358,8 @@ audio_exclusive = on
 - **The board's pixels:** `scale = integer` keeps every pixel the same size, with black around it like a cabinet's
   bezel. `resolution = 1` and `aa = 1` draw at the board's 640 by 480, 3D included. `resolution = auto` keeps the
   2D the same and only sharpens the 3D.
-- **Sound in time with the picture:** pick your card's own output in F1's SOUND OUTPUT, and check that F1's SOUND
-  MODE says EXCLUSIVE. Shared mode, and virtual devices like Voicemeeter's inputs, add enough delay to hear the sound
+- **Sound in time with the picture:** pick your card's own output in F1's OUTPUT, and check that F1's MODE says
+  EXCLUSIVE. Shared mode, and virtual devices like Voicemeeter's inputs, add enough delay to hear the sound
   lag behind. If exclusive mode is refused because an ASIO host is running at another sample rate, set the output to
   the same rate (Windows' Sound settings, the output's Properties, Advanced).
 

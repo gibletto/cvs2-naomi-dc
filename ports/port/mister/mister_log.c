@@ -1,13 +1,18 @@
 /*
  * mister_log.c  The log's lines queued in memory and written to stderr (the run's log) by a thread of their own. The
  * MiSTer mounts its SD card sync, so each write waits for the card: a few lines took the game's thread 90 ms.
+ * Others' writes to stderr (the Pinedra driver's lines from its swap, as PND_STATS's: 15 ms each) come through a pipe
+ * the same thread empties.
  */
 
 #define _GNU_SOURCE     /* pthread_setname_np */
 
+#include <fcntl.h>
+#include <poll.h>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -24,10 +29,13 @@ static pthread_cond_t more = PTHREAD_COND_INITIALIZER;
 static pthread_mutex_t writing = PTHREAD_MUTEX_INITIALIZER;     /* one writer at a time, in order */
 static pthread_once_t once = PTHREAD_ONCE_INIT;
 static int running;
+static int log_fd = 2;              /* the run's log; fd 2 the pipe's end once the writer runs */
+static int pipe_in = -1;            /* what others write to stderr */
+static pthread_mutex_t piping = PTHREAD_MUTEX_INITIALIZER;
 
 static void out(const char* p, size_t n) {
     while (n > 0) {
-        ssize_t k = write(2, p, n);
+        ssize_t k = write(log_fd, p, n);
         if (k <= 0) {
             return;
         }
@@ -36,8 +44,35 @@ static void out(const char* p, size_t n) {
     }
 }
 
+/* bytes into the ring as they are (lock held) */
+static void put(const char* p, size_t n) {
+    size_t at, first;
+    if (RING - (put_at - written) < n) {
+        lost++;
+        return;
+    }
+    at = put_at % RING;
+    first = n < RING - at ? n : RING - at;
+    memcpy(ring + at, p, first);
+    memcpy(ring, p + first, n - first);
+    put_at += n;
+}
+
+/* what the pipe holds now, into the ring */
+static void drain(void) {
+    char buf[4096];
+    ssize_t k;
+    pthread_mutex_lock(&piping);
+    while ((k = read(pipe_in, buf, sizeof buf)) > 0) {
+        pthread_mutex_lock(&lock);
+        put(buf, (size_t)k);
+        pthread_mutex_unlock(&lock);
+    }
+    pthread_mutex_unlock(&piping);
+}
+
 /* everything put so far written */
-void mister_log_flush(void) {
+static void write_out(void) {
     pthread_mutex_lock(&writing);
     pthread_mutex_lock(&lock);
     while (written != put_at || lost != 0) {
@@ -67,9 +102,67 @@ static void* writer(void* arg) {
             pthread_cond_wait(&more, &lock);
         }
         pthread_mutex_unlock(&lock);
-        mister_log_flush();
+        write_out();
     }
     return NULL;
+}
+
+/* at the exit: everything written, and stderr the log again for what comes after */
+void mister_log_flush(void) {
+    if (pipe_in >= 0) {
+        fflush(stderr);
+        drain();
+    }
+    write_out();
+    if (pipe_in >= 0) {
+        dup2(log_fd, 2);
+    }
+}
+
+static void* piper(void* arg) {
+    struct pollfd p;
+    (void)arg;
+    mister_on_cpu1();
+    p.fd = pipe_in, p.events = POLLIN;
+    for (;;) {
+        if (poll(&p, 1, -1) > 0) {
+            if (!(p.revents & POLLIN)) {
+                return NULL;    /* stderr the log again: no writer left */
+            }
+            drain();
+            pthread_mutex_lock(&lock);
+            pthread_cond_signal(&more);
+            pthread_mutex_unlock(&lock);
+        }
+    }
+    return NULL;
+}
+
+/* stderr a pipe the log's threads empty, its lines in order with the log's own */
+static void take_stderr(void) {
+    int p[2], fd;
+    pthread_t t;
+    if (getenv("CVS2_STDERR_DIRECT") != NULL || pipe(p) != 0) {
+        return;
+    }
+    fd = dup(2);
+    if (fd < 0 || fcntl(p[0], F_SETFL, O_NONBLOCK) != 0) {
+        close(p[0]), close(p[1]);
+        if (fd >= 0) {
+            close(fd);
+        }
+        return;
+    }
+    fflush(stderr);
+    log_fd = fd, pipe_in = p[0];
+    if (pthread_create(&t, NULL, piper, NULL) != 0 || dup2(p[1], 2) < 0) {
+        log_fd = 2, pipe_in = -1;
+        close(fd), close(p[0]), close(p[1]);
+        return;
+    }
+    close(p[1]);
+    pthread_setname_np(t, "logpipe");
+    pthread_detach(t);
 }
 
 static void start(void) {
@@ -78,6 +171,7 @@ static void start(void) {
         pthread_setname_np(t, "log");
         pthread_detach(t);
         running = 1;
+        take_stderr();
     }
 }
 
@@ -85,7 +179,6 @@ static void start(void) {
 int mister_log_line(const char* fmt, va_list ap) {
     char line[2048];
     int n;
-    size_t at, first;
     pthread_once(&once, start);
     if (!running) {
         return 0;
@@ -94,26 +187,27 @@ int mister_log_line(const char* fmt, va_list ap) {
     n = n < 0 ? 0 : n < (int)sizeof line - 1 ? n : (int)sizeof line - 2;
     line[n++] = '\n';
     pthread_mutex_lock(&lock);
-    if (RING - (put_at - written) < (size_t)n) {
-        lost++;
-    } else {
-        at = put_at % RING;
-        first = (size_t)n < RING - at ? (size_t)n : RING - at;
-        memcpy(ring + at, line, first);
-        memcpy(ring, line + first, (size_t)n - first);
-        put_at += (size_t)n;
-    }
+    put(line, (size_t)n);
     pthread_cond_signal(&more);
     pthread_mutex_unlock(&lock);
     return 1;
 }
 
-/* the lines not written yet, straight out without the locks: for a fatal signal's handler */
+/* the lines not written yet, straight out without the locks: for a fatal signal's handler; then the pipe's
+   bytes, and stderr the log again for what the handler writes */
 void mister_log_rescue(void) {
     size_t w = written, p = put_at;
+    char buf[4096];
+    ssize_t k;
     while (w != p && p - w <= RING) {
         size_t at = w % RING, n = p - w < RING - at ? p - w : RING - at;
         out(ring + at, n);
         w += n;
+    }
+    if (pipe_in >= 0) {
+        while ((k = read(pipe_in, buf, sizeof buf)) > 0) {
+            out(buf, (size_t)k);
+        }
+        dup2(log_fd, 2);
     }
 }

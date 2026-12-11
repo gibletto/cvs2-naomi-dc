@@ -44,6 +44,7 @@ static const void* (*pnd_get_stats)(void);
 static const volatile uint32_t* counters;
 static int opened, vsynced;
 static int crop_used = -1;      /* the lines cut at the top and bottom, -1 without the core */
+static char driver_version[64];
 
 static void* gl_proc(const char* name) {
     void* p = pnd_get_proc(name);
@@ -62,12 +63,34 @@ static void close_gl(void) {
     }
 }
 
+/* The CRT visible area picked on the OSD's Video page (core 1.5.0, identity level 19, on): bits 24:20 of the option
+   word in the core's control block, 100 less the percent, read as the driver reads them. 0: none, or an older core */
+static int osd_area(void) {
+    enum { CTRL = 0x31000000, SPAN = 0x3000, IDENTITY = 0x10, LEVEL = 0x14, OPTIONS = 0x2010 };
+    int fd = open("/dev/mem", O_RDONLY | O_SYNC | O_CLOEXEC), area = 0;
+    const volatile uint32_t* c;
+    if (fd < 0) {
+        return 0;
+    }
+    c = mmap(NULL, SPAN, PROT_READ, MAP_SHARED, fd, CTRL);
+    close(fd);
+    if (c == MAP_FAILED) {
+        return 0;
+    }
+    if (c[IDENTITY / 4] == 0x52444E50 && c[LEVEL / 4] >= 19) {
+        unsigned v = c[OPTIONS / 4] >> 20 & 31;
+        area = v >= 1 && v <= 20 ? 100 - (int)v : 0;
+    }
+    munmap((void*)c, SPAN);
+    return area;
+}
+
 static int open_gl(void) {
     const char* path = getenv("CVS2_LIBGL");
     const char* vsync = getenv("CVS2_VSYNC");
     const char* size = getenv("CVS2_PND_SIZE");     /* the CRT's visible area, WxH, from the wrapper */
     const char* cut = getenv("CVS2_CROP") != NULL ? getenv("CVS2_CROP") : config_get("crop");
-    int w = RD_WIDTH, h = RD_HEIGHT, crop = cut != NULL ? atoi(cut) : 0;
+    int w = RD_WIDTH, h = RD_HEIGHT, crop = cut != NULL ? atoi(cut) : 0, area;
     lib = dlopen(path != NULL ? path : PND_LIB, RTLD_NOW | RTLD_GLOBAL);
     if (lib == NULL) {
         host_log("gl: %s", dlerror());
@@ -86,6 +109,15 @@ static int open_gl(void) {
     }
     if (size != NULL && (sscanf(size, "%dx%d", &w, &h) != 2 || w < 64 || h < 48 || w > RD_WIDTH || h > RD_HEIGHT)) {
         w = RD_WIDTH, h = RD_HEIGHT;
+    }
+    if (size == NULL && getenv("PND_SAFE") == NULL && (area = osd_area()) != 0) {
+        /* the OSD's area, with none from Pinedra Collection: the driver would shrink a 640x480 window itself, texel
+           rows left out. Opened at the area's size instead, as for Pinedra Collection's, it is ours to shrink */
+        char percent[16];
+        snprintf(percent, sizeof percent, "%d", area);
+        setenv("PND_SAFE", percent, 1);
+        w = (RD_WIDTH * area + 50) / 100 & ~1, h = (RD_HEIGHT * area + 50) / 100 & ~1;
+        host_log("gl: the OSD's visible area, %d%%: %dx%d", area, w, h);
     }
     /* crop= in cvs2.cfg cuts lines off the top and bottom, so HDMI shows the rest bigger */
     crop = crop < 0 ? 0 : crop > RD_HEIGHT / 4 ? RD_HEIGHT / 4 : crop;
@@ -116,8 +148,16 @@ static int open_gl(void) {
     /* RGBA8 (the driver's 16-bit path costs its thread more), sprite tiles pooled, the opaque list nearest first; and
        where the driver has it, the palettes expanded by it on its own thread on the second core. The translucent list
        is sorted here: the driver's order (Pinedra release 20261123, driver 0.5.44) drew the desert jeep's crate
-       behind its door, and cost more. */
-    rd_gl1_options(getenv("CVS2_GL1") != NULL ? getenv("CVS2_GL1") : "less pool clut");
+       behind its door, and cost more. A window made smaller for a CRT's visible area: CVS2_AREA=sfilter (the default)
+       draws straight into it, corners placed and the small art filtered; smooth draws the whole picture off screen
+       and shrinks it, a second pass; straight does neither */
+    {
+        const char* area = getenv("CVS2_AREA");
+        char words[64];
+        snprintf(words, sizeof words, "less pool clut %s",
+                 area == NULL || strcmp(area, "sfilter") == 0 ? "sfilter" : strcmp(area, "smooth") == 0 ? "smooth" : "");
+        rd_gl1_options(getenv("CVS2_GL1") != NULL ? getenv("CVS2_GL1") : words);
+    }
     rd_gl1_size(w, h);
     rd_gl1_crop(crop);
     crop_used = crop;
@@ -128,7 +168,21 @@ static int open_gl(void) {
         close_gl();
         return 0;
     }
+    {
+        const char* (*get_string)(unsigned) = (const char* (*)(unsigned))gl_proc("glGetString");
+        const char* v = get_string != NULL ? get_string(0x1F02) : NULL;     /* GL_VERSION */
+        snprintf(driver_version, sizeof driver_version, "%s", v != NULL ? v : "");
+    }
     return 1;
+}
+
+/* for the watch thread: the driver's counters and its GL_VERSION */
+const void* mister_gl_driver_stats(void) {
+    return pnd_get_stats != NULL && opened ? pnd_get_stats() : NULL;
+}
+
+const char* mister_gl_driver_version(void) {
+    return driver_version;
 }
 
 static void pin(int cpu) {

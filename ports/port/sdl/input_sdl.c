@@ -213,13 +213,13 @@ void input_event(const SDL_Event* e) {
         if (i < 2) {
             pads[i] = pad_open_added(e);
             if (pads[i] != NULL) {
-                fprintf(stderr, "player %d: %s\n", i + 1, SDL_GetGamepadName(pads[i]));
+                host_log("player %d: %s", i + 1, SDL_GetGamepadName(pads[i]));
             }
         }
     } else if (e->type == SDL_EVENT_GAMEPAD_REMOVED) {
         for (i = 0; i < 2; i++) {
             if (pads[i] != NULL && SDL_GetGamepadID(pads[i]) == e->gdevice.which) {
-                fprintf(stderr, "player %d: controller gone\n", i + 1);
+                host_log("player %d: controller gone", i + 1);
                 SDL_CloseGamepad(pads[i]);
                 pads[i] = NULL;
             }

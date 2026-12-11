@@ -394,6 +394,7 @@ else()
         set(FRONT_SOURCES ${PORT}/mister/main_mister.c ${PORT}/mister/mister_pinedra.c ${PORT}/mister/mister_audio.c
             ${PORT}/mister/mister_save.c ${PORT}/mister/mister_prof.c ${PORT}/mister/mister_input.c ${PORT}/sdl/start.c
             ${PORT}/render/rd_gl1.c ${PORT}/render/rd_gl1_tex.c ${PORT}/mister/mister_reader.c ${PORT}/mister/mister_log.c
+            ${PORT}/mister/mister_watch.c
             ${PORT}/sdl/menu_font.c ${PORT}/sdl/hunt.c)
         if(CVS2_OSC)
             list(APPEND FRONT_SOURCES ${PORT}/sdl/osc.c)
@@ -423,7 +424,7 @@ else()
     else()
     set(FRONT_SOURCES ${PORT}/sdl/main_sdl.c ${PORT}/sdl/hunt.c ${PORT}/sdl/start.c ${PORT}/sdl/input_sdl.c ${PORT}/sdl/menu_sdl.c
         ${PORT}/sdl/sdl_audio.c ${PORT}/sdl/sdl_save.c ${PORT}/sdl/menu_font.c ${PORT}/sdl/front_art.c
-        ${PORT}/sdl/front_ground.c)
+        ${PORT}/sdl/front_ground.c ${PORT}/sdl/diag.c)
     if(CVS2_OSC)
         list(APPEND FRONT_SOURCES ${PORT}/sdl/osc.c)
     endif()

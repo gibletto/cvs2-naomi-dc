@@ -4,6 +4,7 @@
  */
 
 #include <math.h>
+#include <time.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,6 +16,8 @@
 #endif
 
 #include "naomi_host.h"
+#include "../nl/nl_port.h"
+#include "diag.h"
 #include "snd.h"
 #include "naomi_input.h"
 #include "rd.h"
@@ -55,6 +58,7 @@ static SDL_Texture* screen;
 #ifdef CVS2_SDL3
 static SDL_GPUDevice* gpu;
 static SDL_Texture* gpu_screen;
+static SDL_Texture* layer;          /* F1's and the pause's, over the GPU's own frame: 640 by 480, see-through */
 static int glr;             /* the OpenGL renderer (gl_sdl.c), where SDL_GPU has neither Vulkan nor Direct3D 12 */
 #define gl_uploads() (glr ? rd_gl1_stats.uploads : 0)
 #define gl_upload_kb() (glr ? rd_gl1_stats.upload_bytes >> 10 : 0)
@@ -72,6 +76,7 @@ const HOST_INPUT* host_input(void) {
 
 static unsigned presented;
 static int switch_req;      /* F9 */
+static int restart_req;     /* F1's RESTART THE GAME */
 static int coin_req;
 static int test_run;        /* CVS2_FRAMES: the press list is the only input */
 static int test_req;        /* CVS2_PRESS's test: the test button pressed this frame */
@@ -946,7 +951,8 @@ static void draw_borders(const SDL_FRect* r) {
 
 #endif
 
-static void show(SDL_Texture* t) {
+/* t, and over (a 640 by 480 layer, or NULL) on top of it in the same place */
+static void show_over(SDL_Texture* t, SDL_Texture* over) {
 #ifdef CVS2_SDL3
     SDL_FRect r = { 0, 0, 0, 0 };
 #endif
@@ -958,7 +964,11 @@ static void show(SDL_Texture* t) {
     if ((gpu || glr) && print_on && print_tex != NULL) {
         SDL_RenderTexture(renderer, print_tex, NULL, NULL);
     }
+    if (over != NULL) {
+        SDL_RenderTexture(renderer, over, NULL, NULL);
+    }
 #else
+    (void)over;
     SDL_RenderTexture(renderer, t, NULL, NULL);
 #endif
     if (times_on && times_tex != NULL) {
@@ -980,12 +990,74 @@ static void show(SDL_Texture* t) {
 #endif
 }
 
+static void show(SDL_Texture* t) {
+    show_over(t, NULL);
+}
+
 static Uint64 fl_draw;     /* CVS2_FRAMELOG */
 static uint32_t fl_hash;
+
+/* Late frames: a gap from the last present over 1.5 of the game's frames. A line for each minute that had one,
+   and the run's summary at the exit */
+static struct {
+    Uint64 last, minute_at, played, game, draw;
+    unsigned frames, late, worst_at, minute_late, minute_worst_at;
+    double worst_ms, minute_worst_ms;
+} run;
+
+/* a menu, a pause or a restart: the gap after it isn't a late frame */
+static void frames_idle(void) {
+    run.last = 0;
+}
+
+static void frames_mark(Uint64 now) {
+    double freq = (double)SDL_GetPerformanceFrequency();
+    if (run.last != 0) {
+        double ms = (double)(now - run.last) * 1000.0 / freq;
+        run.played += now - run.last;
+        run.frames++;
+        if (frame_rate > 0 && ms > 1.5 * 1000.0 / frame_rate && presented > 60) {     /* not the start's first second */
+            run.late++, run.minute_late++;
+            if (ms > run.worst_ms) {
+                run.worst_ms = ms, run.worst_at = presented;
+            }
+            if (ms > run.minute_worst_ms) {
+                run.minute_worst_ms = ms, run.minute_worst_at = presented;
+            }
+        }
+    }
+    run.last = now;
+    if (run.minute_at == 0) {
+        run.minute_at = now;
+    } else if ((double)(now - run.minute_at) >= 60.0 * freq) {
+        if (run.minute_late != 0) {
+            host_log("frames: %u late in the last minute, the worst %.1f ms at frame %u", run.minute_late,
+                     run.minute_worst_ms, run.minute_worst_at);
+        }
+        run.minute_late = 0, run.minute_worst_ms = 0, run.minute_at = now;
+    }
+}
+
+static void frames_report(void) {
+    double freq = (double)SDL_GetPerformanceFrequency(), s = (double)run.played / freq, n = presented ? presented : 1;
+    char worst[80] = "";
+    if (run.late != 0) {
+        snprintf(worst, sizeof worst, " (the worst %.1f ms at frame %u)", run.worst_ms, run.worst_at);
+    }
+    host_log("exit: played %d:%02d, %u frames, %.2f a second, %u late%s; a frame's game %.2f ms, draw %.2f ms, "
+             "present and wait %.2f ms on average", (int)s / 60, (int)s % 60, presented, s > 0 ? run.frames / s : 0.0,
+             run.late, worst, (double)run.game * 1000.0 / freq / n, (double)run.draw * 1000.0 / freq / n,
+             (double)(present_ticks - run.draw) * 1000.0 / freq / n);
+    if (nl_tex_clashes != 0) {
+        host_log("textures: %u hash matches told apart by their bytes", nl_tex_clashes);
+    }
+}
 
 void host_present(void) {
     SDL_Texture* t = screen;
     Uint64 start = SDL_GetPerformanceCounter();
+    diag_at(DIAG_PRESENT);
+    frames_mark(start);
 #ifdef CVS2_SDL3
     if (gpu) {
         t = gpu_frame();
@@ -1017,12 +1089,14 @@ void host_present(void) {
     }
     draw_ticks += SDL_GetPerformanceCounter() - start;
     fl_draw = SDL_GetPerformanceCounter() - start;
+    run.draw += fl_draw;
     times_frames++;
     if (times_on) {
         times_update();
     }
     show(t);
     present_ticks += SDL_GetPerformanceCounter() - start;
+    diag_at(DIAG_GAME);
 }
 
 #ifdef CVS2_SDL3
@@ -1166,6 +1240,11 @@ static int make_renderer(int want) {
     SDL_SetTextureBlendMode(screen, SDL_BLENDMODE_NONE);
 #ifdef CVS2_SDL3
     SDL_SetTextureScaleMode(screen, SDL_SCALEMODE_NEAREST);     /* SDL3's default is linear */
+    layer = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, RD_WIDTH, RD_HEIGHT);
+    if (layer != NULL) {
+        SDL_SetTextureBlendMode(layer, SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(layer, SDL_SCALEMODE_NEAREST);
+    }
 #endif
     set_scaling();
     return screen != NULL;
@@ -1182,7 +1261,7 @@ int renderer_kind(void) {
 /* the renderer closed, with what it holds */
 static void close_renderer(void) {
 #ifdef CVS2_SDL3
-    SDL_Texture** own[] = { &times_tex, &screen, &gpu_screen, &print_tex, &border_tex };
+    SDL_Texture** own[] = { &times_tex, &screen, &gpu_screen, &print_tex, &border_tex, &layer };
     size_t i;
     for (i = 0; i < sizeof own / sizeof own[0]; i++) {
         if (*own[i] != NULL) {
@@ -1326,6 +1405,7 @@ static void full_restore(void) {
 #ifndef _WIN32
 #include <signal.h>
 static void full_crash(int sig) {
+    diag_fatal(sig);
     full_restore();
     signal(sig, SIG_DFL);
     raise(sig);
@@ -1380,8 +1460,7 @@ static int open_window(void) {
 #ifndef _WIN32
     signal(SIGSEGV, full_crash);
     signal(SIGABRT, full_crash);
-    signal(SIGBUS, full_crash);
-    signal(SIGFPE, full_crash);
+    signal(SIGBUS, full_crash);     /* not SIGFPE: that is host_divzero_install's, a division by zero giving 0 */
 #endif
     for (i = 0; i < 3; i++) {
         if (scale != NULL && (strcmp(scale, scalings[i]) == 0 || (i == 0 && strcmp(scale, "aspect") == 0))) {
@@ -1448,22 +1527,37 @@ static void save_window(void) {
     }
 }
 
-static void present_menu(void) {
+/* F1's screen or the pause's (draw), over the frame the game stopped on: with the GPU, as a layer over its own frame
+   as it was shown, so that stays sharp; else over the frame read back at 640 by 480. clear: the layer where draw
+   darkened it to black (its alpha: how much of the frame is hidden) */
+static void present_over(void (*draw)(uint32_t* frame, int w, int h), uint32_t clear) {
     static uint32_t shown[RD_WIDTH * RD_HEIGHT];
+#ifdef CVS2_SDL3
+    if (gpu && gpu_screen != NULL && layer != NULL) {
+        int i;
+        memset(shown, 0, sizeof shown);
+        draw(shown, RD_WIDTH, RD_HEIGHT);
+        for (i = 0; i < RD_WIDTH * RD_HEIGHT; i++) {
+            shown[i] = shown[i] == 0xFF000000u ? clear : shown[i];
+        }
+        SDL_UpdateTexture(layer, NULL, shown, RD_WIDTH * 4);
+        show_over(gpu_screen, layer);
+        return;
+    }
+#endif
     read_frame();
     memcpy(shown, frame, sizeof shown);
-    menu_draw(shown, RD_WIDTH, RD_HEIGHT);
+    draw(shown, RD_WIDTH, RD_HEIGHT);
     SDL_UpdateTexture(screen, NULL, shown, RD_WIDTH * 4);
     show(screen);
 }
 
+static void present_menu(void) {
+    present_over(menu_draw, 0xF0000000u);     /* a sixteenth shows, as menu_draw darkens it */
+}
+
 static void present_paused(void) {
-    static uint32_t shown[RD_WIDTH * RD_HEIGHT];
-    read_frame();
-    memcpy(shown, frame, sizeof shown);
-    menu_paused(shown, RD_WIDTH, RD_HEIGHT);
-    SDL_UpdateTexture(screen, NULL, shown, RD_WIDTH * 4);
-    show(screen);
+    present_over(menu_paused, 0xC0000000u);   /* a quarter shows */
 }
 
 /* ---- the player's own screens: which game to play, what data is missing, and why the game stops. They are drawn
@@ -1687,7 +1781,7 @@ static int choose(const char* text, const char* const name[2], const char* const
     enum { BOX_W = 240, BOX_H = 64, GAP = 32, BOX_X = (RD_WIDTH - 2 * BOX_W - GAP) / 2 };
     int chosen = 0;
     if (!screen_window()) {
-        fprintf(stderr, "%s\nno window: %s\n", text, SDL_GetError());
+        host_log("%s\nno window: %s", text, SDL_GetError());
         return -1;
     }
     SDL_SetWindowTitle(window, "Capcom vs. SNK 2");
@@ -1748,7 +1842,7 @@ int sdl_ask_english(const char* text) {
 /* why the game stops, in the window until a key, a button or a click; with no window, only on stderr. A test run,
    or a call from another thread, says it on stderr alone */
 void sdl_stop(const char* text) {
-    fprintf(stderr, "%s\n", text);
+    host_log("%s", text);
     if (test_run || thread_id() != main_thread) {
         return;
     }
@@ -1790,7 +1884,7 @@ static int missing_screen(int argc, char** argv) {
         return 0;
     }
     if (!screen_window()) {
-        fprintf(stderr, "no window: %s\n", SDL_GetError());
+        host_log("no window: %s", SDL_GetError());
         return 0;
     }
     SDL_SetWindowTitle(window, "Capcom vs. SNK 2");
@@ -1799,6 +1893,7 @@ static int missing_screen(int argc, char** argv) {
         screen_back(pick_message(), 0);
         screen_hint("A or ENTER: LOOK AGAIN      B or ESC: QUIT");
         screen_show();
+        diag_turn();
         while (SDL_PollEvent(&e)) {
             int mx, my, nav = screen_nav(&e, &mx, &my);
             if (nav == NAV_BACK || nav == NAV_QUIT) {
@@ -1842,6 +1937,12 @@ void host_out_of_memory(const char* what, size_t bytes) {
     exit(1);
 }
 
+/* SDL's own messages in the log */
+static void SDLCALL sdl_said(void* data, int category, SDL_LogPriority priority, const char* text) {
+    (void)data, (void)category, (void)priority;
+    host_log("SDL: %s", text);
+}
+
 int main(int argc, char** argv) {
     int quit = 0;
     long frames_left = getenv("CVS2_FRAMES") ? atol(getenv("CVS2_FRAMES")) : -1;
@@ -1858,6 +1959,22 @@ int main(int argc, char** argv) {
 #ifdef _WIN32
     console_read = console_start();
 #endif
+    if (!test_run) {
+        /* this run's log, cvs2.log beside the game, and the one before it */
+        char old[1100];
+        snprintf(old, sizeof old, "%s", host_save_path("cvs2.old.log"));
+        remove(old);
+        rename(host_save_path("cvs2.log"), old);
+        host_log_file = fopen(host_save_path("cvs2.log"), "w");
+    }
+    {
+        time_t now = time(NULL);
+        char when[40];
+        strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", localtime(&now));
+        host_log("log: %s started %s", argv[0], when);
+    }
+    SDL_SetLogOutputFunction(sdl_said, NULL);
+    diag_start();
     hunting = hunt_init(!test_run);   /* a test run's script, or a replay to watch, as played */
 
     if (!naomi_map_ram()) {
@@ -1936,6 +2053,17 @@ int main(int argc, char** argv) {
 #endif
     while (!quit) {
         SDL_Event e;
+        diag_turn();
+        diag_at(DIAG_EVENTS);
+        if (diag_turns == 600 && getenv("CVS2_DIAG_TEST") != NULL) {
+            /* the log's crash and stall notes, tried: crash or stall */
+            if (strcmp(getenv("CVS2_DIAG_TEST"), "crash") == 0) {
+                volatile int* volatile nowhere = NULL;
+                *nowhere = 1;
+            } else {
+                SDL_Delay(7000);
+            }
+        }
         while (SDL_PollEvent(&e)) {
             if (test_run) {
                 quit |= e.type == SDL_EVENT_QUIT;
@@ -1969,27 +2097,40 @@ int main(int argc, char** argv) {
             pause_req = 0;
             pause_ask();
         }
+        switch (menu_take_ask()) {
+        case MENU_ASK_TEST:
+            test_req = 1;   /* F2's press */
+            paused = 0;
+            break;
+        case MENU_ASK_RESTART:
+            restart_req = 1;
+            paused = 0;
+            break;
+        }
         if (paused && test_run && ++pause_turns > (getenv("CVS2_PAUSE_TURNS") ? atoi(getenv("CVS2_PAUSE_TURNS")) : 60)) {
             pause_ask();
         }
         sdl_audio_turn(menu_active() || paused);
         if (menu_active()) {
             present_menu();
+            frames_idle();
             continue;
         }
         if (paused) {
             present_paused();
+            frames_idle();
             continue;
         }
         if (!input_kept) {
             read_input();
         }
         input_kept = 0;
-        if (switch_req) {
-            switch_req = 0;
+        if (switch_req || restart_req) {
+            int switching = switch_req;
+            switch_req = restart_req = 0;
             gpu_restart(1);
             sdl_save_flush();
-            if (!switch_game()) {
+            if (switching ? !switch_game() : (host_restart(), !start_game())) {
                 not_started();
                 quit = 1;
                 continue;
@@ -1998,10 +2139,12 @@ int main(int argc, char** argv) {
             rd_quality(config_get("render"));   /* reset by the switch */
             SDL_SetWindowTitle(window, game_title());
             rd_begin_frame();
+            frames_idle();
         }
 #ifdef CVS2_NETPLAY
         if (net_on()) {
             int shown;
+            diag_at(DIAG_NETPLAY);
             if (net_fixed) {
                 double s = net_step();
                 s = holds_only() && s < 0 ? 0 : s;
@@ -2032,7 +2175,11 @@ int main(int argc, char** argv) {
             if (stall_every > 0 && ++net_frames % stall_every == 0) {
                 SDL_Delay((Uint32)stall_ms);
             }
-            shown = net_frame(&input, test_run);
+            {
+                Uint64 t0 = SDL_GetPerformanceCounter(), presenting = present_ticks;
+                shown = net_frame(&input, test_run);
+                run.game += SDL_GetPerformanceCounter() - t0 - (present_ticks - presenting);
+            }
             if (shown) {
                 sdl_audio_frame();
             } else {
@@ -2064,10 +2211,12 @@ int main(int argc, char** argv) {
             Uint64 start = SDL_GetPerformanceCounter(), presenting = present_ticks;
             state_test_before(&input, hunt_poked);
             hunt_poked = 0;
+            diag_at(DIAG_GAME);
             naomi_run_frame();
 #ifdef CVS2_OSC
             osc_update();
 #endif
+            diag_at(DIAG_SOUND);
             sdl_audio_frame();
             state_test_after(&input);
             /* the arcade's test program, or the game again after it: the host's layers and the programs as they
@@ -2088,8 +2237,10 @@ int main(int argc, char** argv) {
                     continue;
                 }
                 test_release = 1;
+                frames_idle();
             }
             game_ticks += SDL_GetPerformanceCounter() - start - (present_ticks - presenting);
+            run.game += SDL_GetPerformanceCounter() - start - (present_ticks - presenting);
             if (getenv("CVS2_FRAMELOG")) {
                 static FILE* f;
                 static uint32_t last_hash;
@@ -2121,6 +2272,10 @@ int main(int argc, char** argv) {
         host_log("netplay: %d frames left out and %d run extra to keep in step (CVS2_NET_FIXED)", net_held, net_extra);
     }
 #endif
+    diag_at(DIAG_EXIT);
+    host_log("exit: asked for, after %u frames shown", presented);
+    frames_report();
+    diag_stop();
     state_test_report();
     sdl_save_flush();
     snd_close();

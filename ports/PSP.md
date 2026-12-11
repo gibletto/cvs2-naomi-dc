@@ -52,7 +52,8 @@ The buttons are the Dreamcast pad's X Y L A B R, in that order.
 
 ## Settings
 
-SELECT + TRIANGLE opens the options over the game, for the CPU clock and the screen. START goes back to the game.
+SELECT + TRIANGLE opens the options over the game, for the CPU clock, the screen and the volume. START goes back to
+the game.
 
 Settings are kept in `cvs2.cfg`, one `key = value` per line. The first start writes every setting into it, commented
 out, with its default and a note. To change one, remove the `#` at the start of its line and set the value. A newer
@@ -61,6 +62,7 @@ version adds its new settings at the end and leaves yours alone.
 - `clock = 222`, `266` or `333`: the CPU speed in MHz. 222, the PSP's normal speed, is the default. A new clock
   takes effect the next time you start the game.
 - `scale = stretch`: fill the screen. By default it keeps 4:3, with CvS2's diamonds in the bars on each side.
+- `volume = 0` to `100`: the game's volume (100, the default, is the arcade's own level).
 - `pillars = off`: leave the side bars black.
 - `sound_limit = off`: let loud voices clip over the music, like the arcade board's own mix. It's on by default,
   which keeps the sound in range.

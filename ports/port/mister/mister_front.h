@@ -21,6 +21,8 @@ int mister_gl_vsynced(void);
 int mister_gl_crop(void);                   /* crop= as taken at the start, or -1 without the core */
 void mister_gl_show(const uint32_t* argb);   /* a whole RD_WIDTH x RD_HEIGHT picture, piped or not */
 void mister_gl_exit(void);
+const void* mister_gl_driver_stats(void);    /* pnd_gl_get_stats', or NULL */
+const char* mister_gl_driver_version(void);  /* its GL_VERSION, "" before the open */
 #include "rd_gl1.h"
 /* piped (CVS2_PIPE): the frame handed to the drawing thread, rd_frame then the next's; the game's next frame from the
    next vblank; the last frame drawn's stats and time, and the GL's memory, as of the hand-off */
@@ -63,9 +65,10 @@ int mister_pause_asked(void);
 void mister_pause_state(unsigned state);
 /* and its settings page: a setting asked for (1: which, one of the arcade's or MISTER_SET_*, and its value), and the
    settings as saved and whether they can change now, MISTER_SETS_* */
-enum { MISTER_SET_CROP = 13, MISTER_SET_DEFAULTS = 14, MISTER_SET_RESTART = 15 };
+enum { MISTER_SET_UNLOCK = 11, MISTER_SET_VOLUME = 12, MISTER_SET_CROP = 13, MISTER_SET_DEFAULTS = 14,
+       MISTER_SET_RESTART = 15, MISTER_SET_TEST = 16 };
 enum { MISTER_SETS_SHOWN = 1, MISTER_SETS_NET = 2, MISTER_SETS_SCRIPT = 4, MISTER_SETS_TEST = 8, MISTER_SETS_WAITING = 16,
-       MISTER_SETS_DC = 32 };
+       MISTER_SETS_DC = 32, MISTER_SETS_VOLUME = 64, MISTER_SETS_UNLOCK = 128, MISTER_SETS_TESTMENU = 256 };
 int mister_setting_asked(int* which, int* value);
 void mister_settings_state(unsigned state, const int8_t* values, int count);
 /* the exit status of a run that was netplay's: the wrapper starts the game again as it was */
@@ -93,5 +96,10 @@ enum { MISTER_PHASES = 4 };
 extern volatile int mister_prof_phase;
 void mister_prof_stop(void);
 void mister_prof_turn(uint64_t took_us);    /* CVS2_PROF_SLOW: a turn of the main loop over, after took_us */
+
+/* the watch thread (mister_watch.c), started from the game's thread: a freeze and the driver's counters logged */
+extern volatile unsigned mister_turns;     /* the main loop's turns, counted by it */
+void mister_watch_start(const void* driver_stats, const char* version);
+void mister_watch_stop(void);
 
 #endif
