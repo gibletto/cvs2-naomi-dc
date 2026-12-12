@@ -2209,7 +2209,6 @@ int main(int argc, char** argv) {
                 continue;
             }
             ss_prepare();       /* the restart cleared the board's and the textures' settings that states need */
-            glyphs_load();      /* and the input display's glyphs */
             gpu_restart(0);
             rd_quality(config_get("render"));   /* reset by the switch */
             SDL_SetWindowTitle(window, game_title());
