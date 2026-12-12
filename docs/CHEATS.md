@@ -5,10 +5,12 @@ Neither method has been run on hardware or in an emulator yet. The source build 
 
 ## 0. The ports' F1 menu (PC and Linux)
 
-The CHEATS tab (next to SETTINGS) has INFINITE VITALITY, INFINITE GAUGE and INFINITE TIME, each on or off, at once, for both
-players and every version (arcade or Dreamcast). They're kept in `cvs2.cfg` as `cheat_vitality`, `cheat_gauge` and
-`cheat_time`, and are off in netplay (forced off on every frame of a session, and the menu refuses to change them there) and in test runs. The code is the same `cheat_apply()` as below, reading
-`host_cheats`. The 3DS, PSP and MiSTer front ends have no such rows yet.
+The CHEATS tab (next to SETTINGS) has five rows, each on or off and taking effect at once: INFINITE VITALITY P1 and P2,
+INFINITE GAUGE P1 and P2, and INFINITE TIME. They work on every version (arcade or Dreamcast), and the two players are
+independent. They're kept in `cvs2.cfg` as `cheat_vitality_p1`, `cheat_vitality_p2`, `cheat_gauge_p1`, `cheat_gauge_p2`
+and `cheat_time`, and are off in netplay (forced off on every frame of a session, and the menu refuses to change them
+there) and in test runs. The code is the same `cheat_apply()` as below, reading `host_cheats`. The 3DS, PSP and MiSTer
+front ends have no such rows yet.
 
 ## 1. Built into the source for the original hardware builds (exact, all three versions)
 
@@ -17,11 +19,11 @@ only when `CVS2_CHEATS` is defined, so a normal build is unchanged and still mat
 
 | Cheat | What it does |
 |---|---|
-| `CHEAT_VITAL` | P1 and P2 vitality (`damage_new`, and `damage_old` so the red bar doesn't show) set to `damage_max` |
-| `CHEAT_GAUGE` | P1 and P2 power gauge topped up to the groove's maximum with the game's own `super_calc` (C 168, A 144, P 192, S 100, N 216, K 72) |
+| `CHEAT_VITAL(side)` | that side's vitality (`damage_new`, and `damage_old` so the red bar doesn't show) set to `damage_max` |
+| `CHEAT_GAUGE(side)` | that side's power gauge topped up to the groove's maximum with the game's own `super_calc` (C 168, A 144, P 192, S 100, N 216, K 72) |
 | `CHEAT_TIME` | `Sys->round_timer0` held at the round's starting time (not applied with no clock) |
 
-In these builds all three are always on. To change that, edit `cheat_flags` in `src/s_play.c`.
+In these builds every cheat is always on, for both sides. To change that, edit `cheat_flags` in `src/s_play.c`.
 
 Build:
 
