@@ -5,7 +5,7 @@ Neither method has been run on hardware or in an emulator yet. The source build 
 
 ## 0. The ports' F1 menu (PC and Linux)
 
-SETTINGS has a CHEATS group: INFINITE VITALITY, INFINITE GAUGE and INFINITE TIME, each on or off, at once, for both
+The CHEATS tab (next to SETTINGS) has INFINITE VITALITY, INFINITE GAUGE and INFINITE TIME, each on or off, at once, for both
 players and every version (arcade or Dreamcast). They're kept in `cvs2.cfg` as `cheat_vitality`, `cheat_gauge` and
 `cheat_time`, and are off in netplay games and test runs. The code is the same `cheat_apply()` as below, reading
 `host_cheats`. The 3DS, PSP and MiSTer front ends have no such rows yet.

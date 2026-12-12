@@ -46,7 +46,7 @@ static const char* const labels[ACTIONS] = {
 
 /* CONTROLS has the keys and ROW_DEFAULTS, SETTINGS the rest; NETPLAY is netmenu_sdl.c's */
 enum {
-    PAGE_CONTROLS, PAGE_SETTINGS,
+    PAGE_CONTROLS, PAGE_SETTINGS, PAGE_CHEATS,
 #ifdef CVS2_NETPLAY
     PAGE_NETPLAY,
 #endif
@@ -54,7 +54,7 @@ enum {
 };
 enum {
     ROW_DEFAULTS = ACTIONS, ROW_RENDERER, ROW_PICTURE, ROW_SPRITES, ROW_HUD, ROW_SCALE, ROW_FULL, ROW_SOUND, ROW_OUTPUT,
-    ROW_MODE, ROW_VOLUME, ROW_FREEPLAY, ROW_UNLOCK, ROW_CHEAT_VITAL, ROW_CHEAT_GAUGE, ROW_CHEAT_TIME,
+    ROW_MODE, ROW_VOLUME, ROW_FREEPLAY, ROW_UNLOCK,
 #ifdef CVS2_DC
     ROW_LANGUAGE,
 #endif
@@ -63,6 +63,8 @@ enum {
 #endif
     ROW_TEST, ROW_RESTART, ROW_DONE, ROW_EXIT, ROWS
 };
+/* the CHEATS page's rows, after the others' */
+enum { ROW_CHEAT_VITAL = ROWS, ROW_CHEAT_GAUGE, ROW_CHEAT_TIME, CHEAT_ROWS };
 
 /* the scaling (main_sdl.c's) and the borders round a picture smaller than the window */
 static const struct {
@@ -116,7 +118,6 @@ static const char* group(int a) {
     return a == ROW_RENDERER     ? "DISPLAY"
            : a == ROW_SOUND      ? "SOUND"
            : a == ROW_FREEPLAY   ? "GAME"
-           : a == ROW_CHEAT_VITAL ? "CHEATS"
            : a == ROW_DONE       ? ""
                                  : NULL;
 }
@@ -523,14 +524,30 @@ void menu_draw(uint32_t* frame, int w, int h) {
     }
     draw_text(0, 0, "CONTROLS", page == PAGE_CONTROLS ? WHITE : HEAD);
     draw_text(11, 0, "SETTINGS", page == PAGE_SETTINGS ? WHITE : HEAD);
-    draw_text(34, 0, "TAB/LB/RB PAGE", GREY);
+    draw_text(22, 0, "CHEATS", page == PAGE_CHEATS ? WHITE : HEAD);
+    draw_text(38, 0, "TAB/LB/RB", GREY);
 #ifdef CVS2_NETPLAY
-    draw_text(22, 0, "NETPLAY", page == PAGE_NETPLAY ? WHITE : HEAD);
+    draw_text(29, 0, "NETPLAY", page == PAGE_NETPLAY ? WHITE : HEAD);
     if (page == PAGE_NETPLAY) {
         netmenu_draw(frame, w, h, line_h, n);
         return;
     }
 #endif
+    if (page == PAGE_CHEATS) {
+        /* few rows, so a blank line between each: both players, at once */
+        line_h = CH;
+        draw_text(0, 2, "BOTH PLAYERS, AT ONCE", HEAD);
+        for (a = ROW_CHEAT_VITAL; a < CHEAT_ROWS; a++) {
+            int at = 4 + (a - ROW_CHEAT_VITAL) * 2;
+            uint32_t color = a == row ? YELLOW : WHITE;
+            snprintf(line, sizeof line, "< %s >", setting(a, one, sizeof one));
+            draw_text(1, at, row_name(a), color);
+            draw_text(20, at, line, color);
+        }
+        draw_text(0, 11, "UP/DOWN CHOOSE   LEFT/RIGHT CHANGE", GREY);
+        draw_text(0, 12, "ENTER/A SELECT   ESC/B DONE", GREY);
+        return;
+    }
     if (page == PAGE_SETTINGS) {
         for (a = ROW_RENDERER; a < ROWS; a++) {
             uint32_t color = row_off(a) ? GREY : a == row ? YELLOW : WHITE;
@@ -596,7 +613,7 @@ static void take(const BINDING* b) {
 /* the next tab (way 1) or the one before (-1), at its first row */
 static void turn_page(int way) {
     page = (page + way + PAGES) % PAGES;
-    row = page == PAGE_SETTINGS ? ROW_RENDERER : 0;
+    row = page == PAGE_SETTINGS ? ROW_RENDERER : page == PAGE_CHEATS ? ROW_CHEAT_VITAL : 0;
 #ifdef CVS2_NETPLAY
     if (page == PAGE_NETPLAY) {
         netmenu_open();
@@ -629,8 +646,8 @@ static int closing(const SDL_Event* e) {
 
 /* up or down a row on this page, round, past the rows that are hidden or off */
 static void move(int way) {
-    int first = page == PAGE_CONTROLS ? 0 : ROW_RENDERER;
-    int count = page == PAGE_CONTROLS ? ROW_DEFAULTS + 1 : ROWS - ROW_RENDERER;
+    int first = page == PAGE_CONTROLS ? 0 : page == PAGE_CHEATS ? ROW_CHEAT_VITAL : ROW_RENDERER;
+    int count = page == PAGE_CONTROLS ? ROW_DEFAULTS + 1 : page == PAGE_CHEATS ? CHEAT_ROWS - ROW_CHEAT_VITAL : ROWS - ROW_RENDERER;
     do {
         row = first + (row - first + way + count) % count;
     } while (row_hidden(row) || row_off(row));

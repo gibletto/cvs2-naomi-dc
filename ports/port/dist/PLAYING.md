@@ -196,7 +196,7 @@ as in the original.
 
 ### Cheats (`cheat_vitality`, `cheat_gauge`, `cheat_time`)
 
-F1's CHEATS rows (INFINITE VITALITY, INFINITE GAUGE, INFINITE TIME) work on every version, for both players, at once.
+F1's CHEATS tab (INFINITE VITALITY, INFINITE GAUGE, INFINITE TIME) work on every version, for both players, at once.
 Each is `on` or `off` (the default) in `cvs2.cfg`, and the menu keeps your choice there.
 
 - `cheat_vitality = on`: both fighters' vitality stays full.
