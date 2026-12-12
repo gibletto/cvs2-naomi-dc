@@ -178,6 +178,12 @@ extern uint32_t host_frame_us;      /* netplay: each frame's length for the game
 extern int host_saves_off;          /* netplay: no save read or written; both sides start from the game's defaults */
 extern int host_unlock;             /* unlock = all */
 extern int host_freeplay;           /* freeplay = on */
+extern int host_framedata;          /* 1: each fighter's last move's startup, active and recovery frames and its advantage shown over the fight (src/disp.c); sets nothing in the game */
+extern int host_inputs;             /* 1: each side's last frames' stick and buttons scrolled beside the fight (src/disp.c); sets nothing in the game */
+extern int host_hitboxes;           /* 1: the boxes the game checks for hits drawn over the fight (port/game/hitbox.c); sets nothing in the game */
+extern int host_cheats;             /* HOST_CHEAT_*: infinite vitality and gauge for each side, and time (s_play.c) */
+/* vitality and gauge for each side alone (s_play.c's CHEAT_*: the same bits), and the clock */
+enum { HOST_CHEAT_VITAL_P1 = 1, HOST_CHEAT_VITAL_P2 = 2, HOST_CHEAT_GAUGE_P1 = 4, HOST_CHEAT_GAUGE_P2 = 8, HOST_CHEAT_TIME = 16 };
 void host_set_freeplay(int on);     /* and switched while the game runs */
 void* host_user_eeprom(void);       /* the game's settings, as the EEPROM keeps them (nl_am.c), or NULL */
 void* host_user_backup(void);       /* and its book-keeping, as the backup memory does */
@@ -310,6 +316,9 @@ extern uint32_t host_tex_serials;
 
 /* the front end (main_sdl.c, main_3ds.c) */
 void host_present(void);
+void nl_print_icon_set(int id, const uint32_t* argb, int w, int h);   /* a picture the game may draw over the frame by id (nl_print.c) */
+int host_icon_has(int id);                 /* 1 when there is one */
+void host_icon_draw(int id, int cx, int cy);   /* drawn over this frame, centred at the point */
 void nl_print_draw(uint32_t* frame, int pitch);   /* the frame's debug text (nl_print.c) */
 int nl_print_chars(void);                  /* its characters, before it is drawn */
 void nl_print_each(void (*fn)(int x, int y, int w, int h, char c, uint32_t color));  /* or each character of it */

@@ -26,6 +26,9 @@ void scale_set(int mode);
 enum { FULL_OFF, FULL_DESKTOP, FULL_EXCLUSIVE };
 int fullscreen_kind(void);                  /* FULL_OFF, _DESKTOP or _EXCLUSIVE */
 void fullscreen_set(int kind);              /* exclusive where it can be (not on Wayland), else the desktop's */
+#include "post_filter.h"
+void filter_load(void);                     /* the retro filters from cvs2.cfg (main_sdl.c) */
+const PF_SETTINGS* filter_get(void);        /* what they are now */
 void menu_draw(uint32_t* frame, int w, int h);
 int sdl_audio_outputs(void);                /* sdl_audio.c: the outputs, listed again */
 const char* sdl_audio_output(int i);        /* each one's name */
