@@ -28,6 +28,7 @@
 #endif
 #include "input_sdl.h"
 #include "menu_sdl.h"
+#include "savestate.h"
 #include "front_art.h"
 #include "menu_font.h"
 #include "hunt.h"
@@ -279,6 +280,12 @@ static void read_frame(void) {
 }
 
 /* CVS2_SHOT=n,m,...: frames saved as shot_n.bmp */
+/* the last game frame, 640 by 480, for a save state's picture */
+static const uint32_t* ss_grab(void) {
+    read_frame();
+    return frame;
+}
+
 static void screenshot(void) {
     const char* list = getenv("CVS2_SHOT");
     char want[16], name[32];
@@ -2039,6 +2046,7 @@ int main(int argc, char** argv) {
         return 0;
     }
 #endif
+    ss_prepare();
     if (!start_game()) {
         not_started();
         return 1;
@@ -2110,8 +2118,26 @@ int main(int argc, char** argv) {
         if (paused && test_run && ++pause_turns > (getenv("CVS2_PAUSE_TURNS") ? atoi(getenv("CVS2_PAUSE_TURNS")) : 60)) {
             pause_ask();
         }
+        if (!netting()) {
+            ss_script(presented);
+            if (getenv("CVS2_SS_MENU") != NULL && presented == (unsigned)atoi(getenv("CVS2_SS_MENU"))) {
+                menu_open_states();
+            }
+            if (ss_service(ss_grab, presented)) {
+                input_kept = 0;
+            }
+        }
         sdl_audio_turn(menu_active() || paused);
         if (menu_active()) {
+#ifdef CVS2_SDL3
+            if (getenv("CVS2_SHOT_MENU") != NULL && window_shot[0] == 0 && presented >= 722) {
+                static int done;
+                if (!done++ && presented > 0) {     /* a test run's picture of the menu itself, the second turn it is up */
+                    snprintf(window_shot, sizeof window_shot, "%s", getenv("CVS2_SHOT_MENU"));
+                    whole_shot = 1;
+                }
+            }
+#endif
             present_menu();
             frames_idle();
             continue;
@@ -2130,6 +2156,7 @@ int main(int argc, char** argv) {
             switch_req = restart_req = 0;
             gpu_restart(1);
             sdl_save_flush();
+            ss_reset();
             if (switching ? !switch_game() : (host_restart(), !start_game())) {
                 not_started();
                 quit = 1;
