@@ -200,7 +200,7 @@ static FRAMEDATA framedata_tbl[2] ;
 static int framedata_clock ;
 
 /* the bar: each tick's state of each side, the newest last */
-#define FBAR 60
+#define FBAR 74
 #define FD_KNOCKDOWN 40	/* a stun longer than any plain hit's or guard's */
 enum { FB_IDLE, FB_AIR, FB_STARTUP, FB_ACTIVE, FB_RECOVERY, FB_STUN, FB_BLOCK, FB_INVINCIBLE = 0x80 } ;
 static Uint8 framedata_bar[2][FBAR] ;
@@ -378,49 +378,193 @@ static void framedata_disp( void )
 	scr_2d_matrix_set() ;
 	nlDispStripCoordMode( 0 ) ;
 	nlSetCommonTextureOffset( 0 ) ;
-	hitbox_fill( 106.0f, 411.0f, 534.0f, 436.0f, 0xa0000000 ) ;	/* behind the words too: they are read on bright stages */
+	hitbox_fill( 58.0f, 411.0f, 582.0f, 436.0f, 0xa0000000 ) ;	/* behind the words too: they are read on bright stages */
 	for( s = 0 ; s < 2 ; s ++ ){
 		y0 = 413.0f + s * 11.0f ;
 		for( k = 0 ; k < FBAR ; k ++ ){
-			x0 = 110.0f + k * 7.0f ;
+			x0 = 62.0f + k * 7.0f ;
 			hitbox_fill( x0, y0, x0 + 6.0f, y0 + 9.0f, col[framedata_bar[s][k] & 0x7f] ) ;
 			if( framedata_bar[s][k] & FB_INVINCIBLE ) hitbox_fill( x0, y0, x0 + 6.0f, y0 + 2.0f, 0xffffffff ) ;
 		}
 	}
 	for( s = 0 ; s < 2 ; s ++ ){
-		char line[10][40] ;
-		int k, n = 0, mid = s ? 53 : 27 ;
+		char lab[10][20], val[10][24] ;
+		int k, n = 0, left = s ? 41 : 8 ;	/* the labels' column, one past the box's edge; the numbers' column is 9 on, just past the longest label */
 		f = &framedata_tbl[s] ;
-		sprintf( line[n ++], "P%d", s + 1 ) ;
+		sprintf( lab[n], "P%d", s + 1 ) ;
+		val[n ++][0] = 0 ;
 		if( f->has_last ){
-			sprintf( line[n ++], "STARTUP %s", f->last.startup ) ;
-			sprintf( line[n ++], "ACTIVE %s", f->last.active ) ;
-			sprintf( line[n ++], "RECOVERY %d", f->last.recovery ) ;
-			sprintf( line[n ++], "TOTAL %d", f->last.total ) ;
+			sprintf( lab[n], "STARTUP" ) ; sprintf( val[n ++], "%s", f->last.startup ) ;
+			sprintf( lab[n], "ACTIVE" ) ; sprintf( val[n ++], "%s", f->last.active ) ;
+			sprintf( lab[n], "RECOVERY" ) ; sprintf( val[n ++], "%d", f->last.recovery ) ;
+			sprintf( lab[n], "TOTAL" ) ; sprintf( val[n ++], "%d", f->last.total ) ;
 			if( f->conn_ok ){
-				sprintf( line[n ++], "ON CONTACT ACT %s", f->conn.active ) ;
-				sprintf( line[n ++], "REC %d TOTAL %d", f->conn.recovery, f->conn.total ) ;
+				sprintf( lab[n], "CNT ACT" ) ; sprintf( val[n ++], "%s", f->conn.active ) ;
+				sprintf( lab[n], "CNT R/T" ) ; sprintf( val[n ++], "%d/%d", f->conn.recovery, f->conn.total ) ;
 			}
 			if( f->adv_ok && f->stun > FD_KNOCKDOWN ){
-				sprintf( line[n ++], "ADV KD %s", f->adv_guard ? "BLOCK" : "HIT" ) ;	/* knocked down or juggled: the wait is for the get-up, not an advantage */
+				sprintf( lab[n], "ADV %s", f->adv_guard ? "BLK" : "HIT" ) ; sprintf( val[n ++], "KD" ) ;	/* knocked down or juggled: the wait is for the get-up, not an advantage */
 			} else if( f->adv_ok ){
-				sprintf( line[n ++], "ADV %+d %s", f->adv, f->adv_guard ? "BLOCK" : "HIT" ) ;
-				sprintf( line[n ++], "%sSTUN %d", f->adv_guard ? "BLOCK" : "HIT", f->stun ) ;
+				sprintf( lab[n], "ADV %s", f->adv_guard ? "BLK" : "HIT" ) ; sprintf( val[n ++], "%+d", f->adv ) ;
+				sprintf( lab[n], "%s STUN", f->adv_guard ? "BLK" : "HIT" ) ; sprintf( val[n ++], "%d", f->stun ) ;
 			} else {
-				sprintf( line[n ++], "ADV --" ) ;	/* it touched nothing */
+				sprintf( lab[n], "ADV" ) ; sprintf( val[n ++], "--" ) ;	/* it touched nothing */
 			}
-
 		}
-		/* each side's box over its half of the bar, a line to each of its numbers, each in the middle */
-		hitbox_fill( s ? 322.0f : 106.0f, 333.0f, s ? 534.0f : 318.0f, 410.0f, 0xa0000000 ) ;
+		/* each side's box over its half of the bar: the labels down its left, the numbers in a second column, 9 cells on */
+		hitbox_fill( s ? 322.0f : 58.0f, 333.0f, s ? 582.0f : 318.0f, 410.0f, 0xa0000000 ) ;
 		for( k = 0 ; k < n ; k ++ ){
-			nlLocate( mid - (int)strlen( line[k] ) / 2, 42 + k ) ;
+			nlLocate( left, 42 + k ) ;
 			nlPrintColor( k == 0 ? 0xffa0a0a0 : 0xffffffa0 ) ;
-			nlPrintf( "%s", line[k] ) ;
+			nlPrintf( "%s", lab[k] ) ;
+			if( val[k][0] ){
+				nlLocate( left + 9, 42 + k ) ;
+				nlPrintColor( 0xffffffff ) ;
+				if( strlen( val[k] ) > 22 ) strcpy( val[k] + 21, ">" ) ;	/* never into the other side's box: 23 cells from the numbers' column to its edge, a cell more than the longest ACTIVE seen (21 characters, 2(4) five times and a 1) */
+				nlPrintf( "%s", val[k] ) ;
+			}
 		}
 	}
 }
 
+/*==============================================================*/
+/*			The input history (F1's SHOW INPUTS): each side's	*/
+/*			stick (as a keypad number, 6 toward the opponent)	*/
+/*			and buttons for every tick the game moves in, the	*/
+/*			newest at the top, scrolling down as it goes.		*/
+/*			Read from the same switches the fighters read.		*/
+/*==============================================================*/
+#define INPUT_ROWS 16
+#define INPUT_PITCH 16.0f
+
+static Uint16 input_tbl[2][INPUT_ROWS] ;
+extern int host_icon_has( int id ) ;	/* the glyphs the host loaded (glyphs/, by id: 0 to 7 the stick from up, clockwise; 8 to 10 the punches; 11 to 13 the kicks) */
+extern void host_icon_draw( int id, int cx, int cy ) ;
+
+/* once a game tick */
+void inputs_move( void )
+{
+	int s, i ;
+
+	if( Sys->slow_busy_flag ) return ;
+	for( s = 0 ; s < 2 ; s ++ ){
+		if( !player_work[s].be_flag || !player_work[s].sw_buff ) continue ;
+		for( i = INPUT_ROWS - 1 ; i > 0 ; i -- ) input_tbl[s][i] = input_tbl[s][i - 1] ;
+		input_tbl[s][0] = player_work[s].sw_buff->new ;
+	}
+}
+
+/* a convex polygon of n points (as nlDispStripTrnsl takes it: zigzag from the first) in colour col */
+static void inputs_poly( const Float *px, const Float *py, int n, Float z, Uint32 col )
+{
+	NLVERTEX00 v[12] ;
+	int i, a = 0, b = n - 1, k = 0 ;
+
+	if( n > 12 ) return ;
+	while( k < n ){
+		i = ( k & 1 ) ? b -- : a ++ ;
+		v[k].x = px[i] ; v[k].y = py[i] ; v[k].z = z ; v[k].col = col ;
+		k ++ ;
+	}
+	nlDispStripTrnsl( n, v ) ;
+}
+
+/* a shape with its first corner's offset (ox, oy) from its middle, turned by quarter-turns of 45 degrees */
+static void inputs_turn( Float *x, Float *y, int steps )
+{
+	static const Float c[8] = { 1.0f, 0.70711f, 0.0f, -0.70711f, -1.0f, -0.70711f, 0.0f, 0.70711f } ;
+	static const Float s[8] = { 0.0f, 0.70711f, 1.0f, 0.70711f, 0.0f, -0.70711f, -1.0f, -0.70711f } ;
+	Float tx = *x * c[steps & 7] - *y * s[steps & 7] ;
+	Float ty = *x * s[steps & 7] + *y * c[steps & 7] ;
+	*x = tx ;
+	*y = ty ;
+}
+
+/* an arrow at (cx, cy) pointing in step 0 (up) to 7 (clockwise, by 45 degrees), r pixels across: white, with a black edge */
+static void inputs_arrow( Float cx, Float cy, int step, Float r )
+{
+	int pass, i ;
+	Float px[4], py[4], e ;
+
+	for( pass = 0 ; pass < 2 ; pass ++ ){
+		e = pass == 0 ? 1.5f : 0.0f ;
+		/* the head */
+		px[0] = 0.0f ; py[0] = -r - e * 1.4f ;
+		px[1] = -r * 0.95f - e * 1.4f ; py[1] = 0.0f + e * 0.6f ;
+		px[2] = r * 0.95f + e * 1.4f ; py[2] = 0.0f + e * 0.6f ;
+		for( i = 0 ; i < 3 ; i ++ ){
+			inputs_turn( &px[i], &py[i], step ) ;
+			px[i] += cx ; py[i] += cy ;
+		}
+		inputs_poly( px, py, 3, pass == 0 ? 0.11f : 0.10f, pass == 0 ? 0xff000000 : 0xffffffff ) ;
+		/* the shaft */
+		px[0] = -r * 0.36f - e ; py[0] = 0.0f ;
+		px[1] = r * 0.36f + e ; py[1] = 0.0f ;
+		px[2] = r * 0.36f + e ; py[2] = r * 0.95f + e ;
+		px[3] = -r * 0.36f - e ; py[3] = r * 0.95f + e ;
+		for( i = 0 ; i < 4 ; i ++ ){
+			inputs_turn( &px[i], &py[i], step ) ;
+			px[i] += cx ; py[i] += cy ;
+		}
+		inputs_poly( px, py, 4, pass == 0 ? 0.11f : 0.10f, pass == 0 ? 0xff000000 : 0xffffffff ) ;
+	}
+}
+
+/* a button at (cx, cy): a round badge for a punch, a diamond for a kick, blue light, yellow medium and red heavy */
+static void inputs_button( Float cx, Float cy, int kick, int strength )
+{
+	static const Uint32 col[3] = { 0xff30b0ff, 0xffffe030, 0xffff3030 } ;
+	static const Float cs[8] = { 1.0f, 0.70711f, 0.0f, -0.70711f, -1.0f, -0.70711f, 0.0f, 0.70711f } ;
+	Float px[8], py[8], r ;
+	int i, n = kick ? 4 : 8, pass ;
+
+	for( pass = 0 ; pass < 2 ; pass ++ ){
+		r = ( kick ? 7.5f : 6.0f ) + ( pass == 0 ? 1.5f : 0.0f ) ;
+		for( i = 0 ; i < n ; i ++ ){
+			int st = kick ? i * 2 : i ;
+			px[i] = cx + r * cs[( st + 2 ) & 7] ;
+			py[i] = cy + r * cs[st & 7] ;
+		}
+		inputs_poly( px, py, n, pass == 0 ? 0.11f : 0.10f, pass == 0 ? 0xff000000 : col[strength] ) ;
+	}
+}
+
+static void inputs_disp( void )
+{
+	static const Uint16 pk[3] = { KEY_LP, KEY_MP, KEY_HP } ;
+	static const Uint16 kk[3] = { KEY_LK, KEY_MK, KEY_HK } ;
+	int s, i, b, x, y, steps ;
+	Uint16 k ;
+	Float cx, cy, bx ;
+
+	disp_mode_set() ;
+	scr_2d_matrix_set() ;
+	nlDispStripCoordMode( 0 ) ;
+	nlSetCommonTextureOffset( 0 ) ;
+	for( s = 0 ; s < 2 ; s ++ ){
+		for( i = 0 ; i < INPUT_ROWS ; i ++ ){
+			k = input_tbl[s][i] ;
+			cy = 150.0f + i * INPUT_PITCH ;
+			cx = s ? 640.0f - 112.0f : 18.0f ;
+			x = ( k & KEY_RIGHT ) ? 1 : ( k & KEY_LEFT ) ? -1 : 0 ;
+			y = ( k & KEY_DOWN ) ? 1 : ( k & KEY_UP ) ? -1 : 0 ;
+			if( x || y ){
+				steps = y < 0 ? ( x > 0 ? 1 : x < 0 ? 7 : 0 ) : y > 0 ? ( x > 0 ? 3 : x < 0 ? 5 : 4 ) : ( x > 0 ? 2 : 6 ) ;
+				if( host_icon_has( steps ) ) host_icon_draw( steps, (int)cx, (int)cy ) ;
+				else inputs_arrow( cx, cy, steps, 6.5f ) ;
+			}
+			bx = cx + 20.0f ;
+			for( b = 0 ; b < 3 ; b ++ ) if( k & pk[b] ){
+				if( host_icon_has( 8 + b ) ) host_icon_draw( 8 + b, (int)bx, (int)cy ) ; else inputs_button( bx, cy, 0, b ) ;
+				bx += 15.0f ;
+			}
+			for( b = 0 ; b < 3 ; b ++ ) if( k & kk[b] ){
+				if( host_icon_has( 11 + b ) ) host_icon_draw( 11 + b, (int)bx, (int)cy ) ; else inputs_button( bx, cy, 1, b ) ;
+				bx += 17.0f ;
+			}
+		}
+	}
+}
 #endif
 
 /****************************************************************/
@@ -439,7 +583,8 @@ void game_disp( void )
 	game_front_disp() ;
 #ifdef HOST_PORT
 	if( host_hitboxes ) hitbox_disp() ;
-	if( host_framedata ) framedata_disp() ;
+	if( host_inputs ) inputs_disp() ;
+	if( host_framedata ) framedata_disp() ;	/* last: its boxes go over the input history */
 #endif
 	char_cache_move( &char_data[0] ) ;
 	char_cache_move( &char_data[1] ) ;
