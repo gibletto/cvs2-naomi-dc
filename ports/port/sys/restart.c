@@ -15,6 +15,7 @@ HOST_ARCADE host_arcade;
 /* the front end's settings, here so that the switch to the test program and back keeps them */
 int host_freeplay;
 int host_framedata;  /* the frame data readout, from cvs2.cfg and F1's VIDEO */
+int host_inputs;     /* the input history, from cvs2.cfg and F1's VIDEO */
 int host_hitboxes;  /* the hitbox overlay, from cvs2.cfg and F1's VIDEO */
 int host_cheats;    /* HOST_CHEAT_* bits, from cvs2.cfg and F1's CHEATS; never in netplay or a test run */
 int host_unlock;    /* the Dreamcast's bosses and hidden stages open for each game (o_sub1.c), never saved */

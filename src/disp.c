@@ -421,6 +421,144 @@ static void framedata_disp( void )
 	}
 }
 
+/*==============================================================*/
+/*			The input history (F1's SHOW INPUTS): each side's	*/
+/*			stick (as a keypad number, 6 toward the opponent)	*/
+/*			and buttons for every tick the game moves in, the	*/
+/*			newest at the top, scrolling down as it goes.		*/
+/*			Read from the same switches the fighters read.		*/
+/*==============================================================*/
+#define INPUT_ROWS 16
+#define INPUT_PITCH 16.0f
+
+static Uint16 input_tbl[2][INPUT_ROWS] ;
+extern int host_icon_has( int id ) ;	/* the glyphs the host loaded (glyphs/, by id: 0 to 7 the stick from up, clockwise; 8 to 10 the punches; 11 to 13 the kicks) */
+extern void host_icon_draw( int id, int cx, int cy ) ;
+
+/* once a game tick */
+void inputs_move( void )
+{
+	int s, i ;
+
+	if( Sys->slow_busy_flag ) return ;
+	for( s = 0 ; s < 2 ; s ++ ){
+		if( !player_work[s].be_flag || !player_work[s].sw_buff ) continue ;
+		for( i = INPUT_ROWS - 1 ; i > 0 ; i -- ) input_tbl[s][i] = input_tbl[s][i - 1] ;
+		input_tbl[s][0] = player_work[s].sw_buff->new ;
+	}
+}
+
+/* a convex polygon of n points (as nlDispStripTrnsl takes it: zigzag from the first) in colour col */
+static void inputs_poly( const Float *px, const Float *py, int n, Float z, Uint32 col )
+{
+	NLVERTEX00 v[12] ;
+	int i, a = 0, b = n - 1, k = 0 ;
+
+	if( n > 12 ) return ;
+	while( k < n ){
+		i = ( k & 1 ) ? b -- : a ++ ;
+		v[k].x = px[i] ; v[k].y = py[i] ; v[k].z = z ; v[k].col = col ;
+		k ++ ;
+	}
+	nlDispStripTrnsl( n, v ) ;
+}
+
+/* a shape with its first corner's offset (ox, oy) from its middle, turned by quarter-turns of 45 degrees */
+static void inputs_turn( Float *x, Float *y, int steps )
+{
+	static const Float c[8] = { 1.0f, 0.70711f, 0.0f, -0.70711f, -1.0f, -0.70711f, 0.0f, 0.70711f } ;
+	static const Float s[8] = { 0.0f, 0.70711f, 1.0f, 0.70711f, 0.0f, -0.70711f, -1.0f, -0.70711f } ;
+	Float tx = *x * c[steps & 7] - *y * s[steps & 7] ;
+	Float ty = *x * s[steps & 7] + *y * c[steps & 7] ;
+	*x = tx ;
+	*y = ty ;
+}
+
+/* an arrow at (cx, cy) pointing in step 0 (up) to 7 (clockwise, by 45 degrees), r pixels across: white, with a black edge */
+static void inputs_arrow( Float cx, Float cy, int step, Float r )
+{
+	int pass, i ;
+	Float px[4], py[4], e ;
+
+	for( pass = 0 ; pass < 2 ; pass ++ ){
+		e = pass == 0 ? 1.5f : 0.0f ;
+		/* the head */
+		px[0] = 0.0f ; py[0] = -r - e * 1.4f ;
+		px[1] = -r * 0.95f - e * 1.4f ; py[1] = 0.0f + e * 0.6f ;
+		px[2] = r * 0.95f + e * 1.4f ; py[2] = 0.0f + e * 0.6f ;
+		for( i = 0 ; i < 3 ; i ++ ){
+			inputs_turn( &px[i], &py[i], step ) ;
+			px[i] += cx ; py[i] += cy ;
+		}
+		inputs_poly( px, py, 3, pass == 0 ? 0.11f : 0.10f, pass == 0 ? 0xff000000 : 0xffffffff ) ;
+		/* the shaft */
+		px[0] = -r * 0.36f - e ; py[0] = 0.0f ;
+		px[1] = r * 0.36f + e ; py[1] = 0.0f ;
+		px[2] = r * 0.36f + e ; py[2] = r * 0.95f + e ;
+		px[3] = -r * 0.36f - e ; py[3] = r * 0.95f + e ;
+		for( i = 0 ; i < 4 ; i ++ ){
+			inputs_turn( &px[i], &py[i], step ) ;
+			px[i] += cx ; py[i] += cy ;
+		}
+		inputs_poly( px, py, 4, pass == 0 ? 0.11f : 0.10f, pass == 0 ? 0xff000000 : 0xffffffff ) ;
+	}
+}
+
+/* a button at (cx, cy): a round badge for a punch, a diamond for a kick, blue light, yellow medium and red heavy */
+static void inputs_button( Float cx, Float cy, int kick, int strength )
+{
+	static const Uint32 col[3] = { 0xff30b0ff, 0xffffe030, 0xffff3030 } ;
+	static const Float cs[8] = { 1.0f, 0.70711f, 0.0f, -0.70711f, -1.0f, -0.70711f, 0.0f, 0.70711f } ;
+	Float px[8], py[8], r ;
+	int i, n = kick ? 4 : 8, pass ;
+
+	for( pass = 0 ; pass < 2 ; pass ++ ){
+		r = ( kick ? 7.5f : 6.0f ) + ( pass == 0 ? 1.5f : 0.0f ) ;
+		for( i = 0 ; i < n ; i ++ ){
+			int st = kick ? i * 2 : i ;
+			px[i] = cx + r * cs[( st + 2 ) & 7] ;
+			py[i] = cy + r * cs[st & 7] ;
+		}
+		inputs_poly( px, py, n, pass == 0 ? 0.11f : 0.10f, pass == 0 ? 0xff000000 : col[strength] ) ;
+	}
+}
+
+static void inputs_disp( void )
+{
+	static const Uint16 pk[3] = { KEY_LP, KEY_MP, KEY_HP } ;
+	static const Uint16 kk[3] = { KEY_LK, KEY_MK, KEY_HK } ;
+	int s, i, b, x, y, steps ;
+	Uint16 k ;
+	Float cx, cy, bx ;
+
+	disp_mode_set() ;
+	scr_2d_matrix_set() ;
+	nlDispStripCoordMode( 0 ) ;
+	nlSetCommonTextureOffset( 0 ) ;
+	for( s = 0 ; s < 2 ; s ++ ){
+		for( i = 0 ; i < INPUT_ROWS ; i ++ ){
+			k = input_tbl[s][i] ;
+			cy = 150.0f + i * INPUT_PITCH ;
+			cx = s ? 640.0f - 112.0f : 18.0f ;
+			x = ( k & KEY_RIGHT ) ? 1 : ( k & KEY_LEFT ) ? -1 : 0 ;
+			y = ( k & KEY_DOWN ) ? 1 : ( k & KEY_UP ) ? -1 : 0 ;
+			if( x || y ){
+				steps = y < 0 ? ( x > 0 ? 1 : x < 0 ? 7 : 0 ) : y > 0 ? ( x > 0 ? 3 : x < 0 ? 5 : 4 ) : ( x > 0 ? 2 : 6 ) ;
+				if( host_icon_has( steps ) ) host_icon_draw( steps, (int)cx, (int)cy ) ;
+				else inputs_arrow( cx, cy, steps, 6.5f ) ;
+			}
+			bx = cx + 20.0f ;
+			for( b = 0 ; b < 3 ; b ++ ) if( k & pk[b] ){
+				if( host_icon_has( 8 + b ) ) host_icon_draw( 8 + b, (int)bx, (int)cy ) ; else inputs_button( bx, cy, 0, b ) ;
+				bx += 15.0f ;
+			}
+			for( b = 0 ; b < 3 ; b ++ ) if( k & kk[b] ){
+				if( host_icon_has( 11 + b ) ) host_icon_draw( 11 + b, (int)bx, (int)cy ) ; else inputs_button( bx, cy, 1, b ) ;
+				bx += 17.0f ;
+			}
+		}
+	}
+}
 #endif
 
 /****************************************************************/
@@ -440,6 +578,7 @@ void game_disp( void )
 #ifdef HOST_PORT
 	if( host_hitboxes ) hitbox_disp() ;
 	if( host_framedata ) framedata_disp() ;
+	if( host_inputs ) inputs_disp() ;
 #endif
 	char_cache_move( &char_data[0] ) ;
 	char_cache_move( &char_data[1] ) ;

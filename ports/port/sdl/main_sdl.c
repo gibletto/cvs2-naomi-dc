@@ -683,6 +683,65 @@ const PF_SETTINGS* filter_get(void) {
     return &pf_now;
 }
 
+/* the input display's glyphs: PNGs in glyphs/ beside the program (FGInputLogger's Street Fighter theme, see
+   dist/glyphs/CREDITS.txt): up, up-right, right, down-right, down, down-left, left and up-left for the stick, 1 to 3 for
+   the punches and 5 to 7 for the kicks. Each is made smaller to the size it is drawn at; one that is missing leaves the
+   input display to draw its own */
+#if defined(CVS2_SDL3) && SDL_VERSION_ATLEAST(3, 4, 0)
+static void glyph_load(int id, const char* name, int size) {
+    char file[160];
+    SDL_Surface *png, *argb;
+    uint32_t* out;
+    int x, y, sx, sy;
+    snprintf(file, sizeof file, "glyphs/%s.png", name);
+    png = SDL_LoadPNG(host_save_path(file));
+    if (png == NULL) {
+        return;
+    }
+    argb = SDL_ConvertSurface(png, SDL_PIXELFORMAT_ARGB8888);
+    SDL_DestroySurface(png);
+    out = argb != NULL ? calloc((size_t)size * size, sizeof *out) : NULL;
+    if (out != NULL) {
+        const uint8_t* src = argb->pixels;
+        /* each output pixel the average of the block of the picture under it, weighted by its alpha */
+        for (y = 0; y < size; y++) {
+            for (x = 0; x < size; x++) {
+                int x0 = x * argb->w / size, x1 = (x + 1) * argb->w / size, y0 = y * argb->h / size, y1 = (y + 1) * argb->h / size;
+                unsigned long r = 0, g = 0, b = 0, a = 0, n = 0;
+                for (sy = y0; sy < y1 || sy == y0; sy++) {
+                    for (sx = x0; sx < x1 || sx == x0; sx++) {
+                        const uint32_t p = *(const uint32_t*)(src + (size_t)sy * argb->pitch + (size_t)sx * 4);
+                        unsigned pa = p >> 24;
+                        r += (p >> 16 & 255) * pa, g += (p >> 8 & 255) * pa, b += (p & 255) * pa, a += pa, n++;
+                    }
+                }
+                out[y * size + x] = a == 0 ? 0 : (uint32_t)(a / n) << 24 | (uint32_t)(r / a) << 16 | (uint32_t)(g / a) << 8 | (uint32_t)(b / a);
+            }
+        }
+        nl_print_icon_set(id, out, size, size);
+        free(out);
+    }
+    if (argb != NULL) {
+        SDL_DestroySurface(argb);
+    }
+}
+
+static void glyphs_load(void) {
+    static const char* const stick[8] = { "up", "up-right", "right", "down-right", "down", "down-left", "left", "up-left" };
+    static const char* const pad[6] = { "1", "2", "3", "5", "6", "7" };
+    int i;
+    for (i = 0; i < 8; i++) {
+        glyph_load(i, stick[i], 18);
+    }
+    for (i = 0; i < 6; i++) {
+        glyph_load(8 + i, pad[i], 14);
+    }
+}
+#else
+static void glyphs_load(void) {
+}
+#endif
+
 /* the frame through the filters: read from the renderer (the GPU's and OpenGL's are in their own memory), made 2 by 2 as
    large, and shown as a texture of its own */
 static SDL_Texture* filter_frame(SDL_Texture* t) {
@@ -2093,6 +2152,7 @@ int main(int argc, char** argv) {
     rd_quality(config_get("render"));   /* CVS2_RDQUALITY overrides it */
     pace_init();
     filter_load();
+    glyphs_load();
 #ifdef CVS2_SDL3
     view_settings();
 #endif

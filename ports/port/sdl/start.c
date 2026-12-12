@@ -1406,6 +1406,11 @@ int start_game(void) {
     } else {
         host_framedata = getenv("CVS2_FRAMES") == NULL && config_flag("framedata", "on", "off", 0);
     }
+    if (getenv("CVS2_INPUTS") != NULL) {
+        host_inputs = atoi(getenv("CVS2_INPUTS")) != 0;
+    } else {
+        host_inputs = getenv("CVS2_FRAMES") == NULL && config_flag("inputs", "on", "off", 0);
+    }
     host_cheats = 0;
     if (getenv("CVS2_FRAMES") == NULL) {
         host_cheats = (config_flag("cheat_vitality_p1", "on", "off", 0) ? HOST_CHEAT_VITAL_P1 : 0) |

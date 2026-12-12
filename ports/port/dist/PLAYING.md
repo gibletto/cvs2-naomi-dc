@@ -230,18 +230,23 @@ game frame scaled 2x, so the GPU renderer's higher resolution is not used.
 boxes and red attack boxes (shots included). It is also on F1's VIDEO tab, and
 `CVS2_HITBOXES=1` turns it on for one run.
 
-### Frame data (`framedata`)
+### Frame data and inputs (`framedata`, `inputs`)
 
-An overlay on F1's VIDEO tab, like the hitboxes. It only reads the fight, and `CVS2_FRAMEDATA=1` turns it on for one run.
+Two more overlays on F1's VIDEO tab, like the hitboxes. Both only read the fight, and `CVS2_FRAMEDATA=1` and
+`CVS2_INPUTS=1` turn them on for one run.
 
 ```
 framedata = off      # on: a frame bar above the gauges, and each side's last move's startup, active and recovery
+inputs    = off      # on: each side's stick and buttons for every game frame, newest at the top, down each side
 ```
 
 The frame bar has a row for each side, one cell for each game frame (hit stops and supers' stops are not counted):
 green startup, red active, blue recovery, yellow hit stun, orange block stun, grey-blue in the air, and a white
 line on the top of a cell while it can't be hit. The numbers above it are the last move's startup (the frame its attack
-first shows), active and recovery frames and, after it met, its advantage on hit or block (plus is the attacker's).
+first shows), active and recovery frames and, after it met, its advantage on hit or block (plus is the attacker's). The
+input list draws the stick as an arrow (white, edged in black) and the buttons as badges: round for a punch, a diamond
+for a kick, blue light, yellow medium and red heavy (the glyphs of FGInputLogger's Street Fighter theme, in the `glyphs`
+folder beside the program; the game draws plain ones where they are missing). A frame with no input is a blank line.
 
 ### Language (`language`, the Dreamcast)
 
