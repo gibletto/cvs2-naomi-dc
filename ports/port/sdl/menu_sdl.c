@@ -70,7 +70,7 @@ enum {
    (post_filter.c) and the hitbox overlay */
 enum {
     ROW_RENDERER = ROWS + 1, ROW_PICTURE, ROW_SPRITES, ROW_HUD, ROW_SCALE, ROW_FULL,
-    ROW_SCALER, ROW_SCANLINES, ROW_SCANSIZE, ROW_MASK, ROW_CURVE, ROW_HITBOXES, VIDEO_ROWS
+    ROW_SCALER, ROW_SCANLINES, ROW_SCANSIZE, ROW_MASK, ROW_CURVE, ROW_HITBOXES, ROW_FRAMEDATA, VIDEO_ROWS
 };
 static const struct {
     const char* name;
@@ -290,6 +290,10 @@ static void change_video(int a, int way) {
         host_hitboxes = !host_hitboxes;
         config_set("hitboxes", host_hitboxes ? "on" : "off");
         return;
+    } else if (a == ROW_FRAMEDATA) {
+        host_framedata = !host_framedata;
+        config_set("framedata", host_framedata ? "on" : "off");
+        return;
     } else {
         int v = a == ROW_SCANLINES ? filter_get()->scanlines : a == ROW_MASK ? filter_get()->mask : filter_get()->curve;
         v = (v / 10 * 10 + way * 10 + 110) % 110;       /* 0, 10 ... 100, round */
@@ -466,6 +470,8 @@ static const char* setting(int a, char* buf, size_t size) {
         }
     } else if (a == ROW_HITBOXES) {
         snprintf(buf, size, "%s", host_hitboxes ? "ON" : "OFF");
+    } else if (a == ROW_FRAMEDATA) {
+        snprintf(buf, size, "%s", host_framedata ? "ON" : "OFF");
     } else if (a >= ROW_CHEAT_FIRST && a < ROW_TEST) {
         snprintf(buf, size, "%s", host_cheats & cheats[a - ROW_CHEAT_FIRST].bit ? "ON" : "OFF");
     } else if (a == ROW_SOUND) {
@@ -556,6 +562,7 @@ static const char* row_name(int a) {
     case ROW_MASK: return "PHOSPHOR MASK";
     case ROW_CURVE: return "CURVED SCREEN";
     case ROW_HITBOXES: return "SHOW HITBOXES";
+    case ROW_FRAMEDATA: return "SHOW FRAME DATA";
     default: break;
     }
     switch (a) {

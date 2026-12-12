@@ -178,6 +178,7 @@ extern uint32_t host_frame_us;      /* netplay: each frame's length for the game
 extern int host_saves_off;          /* netplay: no save read or written; both sides start from the game's defaults */
 extern int host_unlock;             /* unlock = all */
 extern int host_freeplay;           /* freeplay = on */
+extern int host_framedata;          /* 1: each fighter's last move's startup, active and recovery frames and its advantage shown over the fight (src/disp.c); sets nothing in the game */
 extern int host_hitboxes;           /* 1: the boxes the game checks for hits drawn over the fight (port/game/hitbox.c); sets nothing in the game */
 extern int host_cheats;             /* HOST_CHEAT_*: infinite vitality and gauge for each side, and time (s_play.c) */
 /* vitality and gauge for each side alone (s_play.c's CHEAT_*: the same bits), and the clock */

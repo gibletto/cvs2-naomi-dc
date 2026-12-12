@@ -23,6 +23,9 @@ extern void plt_move( void ) ;
 extern void sound_unlock( void ) ;
 extern int akebono_move( void ) ;
 extern void akebono_pull( void ) ;
+#ifdef HOST_PORT
+extern void framedata_move( void ) ;	/* the frame data readout's count (disp.c) */
+#endif
 extern void game_disp( void ) ;	/* the fight drawn */
 #ifdef TARGET_DC
 extern int sprintf( char *s, const char *format, ... ) ;
@@ -1457,6 +1460,9 @@ static void game_move_sub( void )
 	Work_move( 2 ) ;
 	Work_move( 5 ) ;
 	Work_move( 6 ) ;
+#ifdef HOST_PORT
+	if( host_framedata ) framedata_move() ;
+#endif
 #ifdef TARGET_DC
 	suv_disp_timer() ;
 #endif

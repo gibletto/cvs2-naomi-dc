@@ -230,6 +230,19 @@ game frame scaled 2x, so the GPU renderer's higher resolution is not used.
 boxes and red attack boxes (shots included). It is also on F1's VIDEO tab, and
 `CVS2_HITBOXES=1` turns it on for one run.
 
+### Frame data (`framedata`)
+
+An overlay on F1's VIDEO tab, like the hitboxes. It only reads the fight, and `CVS2_FRAMEDATA=1` turns it on for one run.
+
+```
+framedata = off      # on: a frame bar above the gauges, and each side's last move's startup, active and recovery
+```
+
+The frame bar has a row for each side, one cell for each game frame (hit stops and supers' stops are not counted):
+green startup, red active, blue recovery, yellow hit stun, orange block stun, grey-blue in the air, and a white
+line on the top of a cell while it can't be hit. The numbers above it are the last move's startup (the frame its attack
+first shows), active and recovery frames and, after it met, its advantage on hit or block (plus is the attacker's).
+
 ### Language (`language`, the Dreamcast)
 
 The Dreamcast version can play in English with Derek Pascarella's English translation patch, release 1.2

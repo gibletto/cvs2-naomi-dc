@@ -1400,6 +1400,12 @@ int start_game(void) {
     } else {
         host_hitboxes = getenv("CVS2_FRAMES") == NULL && config_flag("hitboxes", "on", "off", 0);
     }
+    /* the frame data readout: CVS2_FRAMEDATA (0 or 1), or cvs2.cfg's framedata = on (not in a test run); it only reads */
+    if (getenv("CVS2_FRAMEDATA") != NULL) {
+        host_framedata = atoi(getenv("CVS2_FRAMEDATA")) != 0;
+    } else {
+        host_framedata = getenv("CVS2_FRAMES") == NULL && config_flag("framedata", "on", "off", 0);
+    }
     host_cheats = 0;
     if (getenv("CVS2_FRAMES") == NULL) {
         host_cheats = (config_flag("cheat_vitality_p1", "on", "off", 0) ? HOST_CHEAT_VITAL_P1 : 0) |
