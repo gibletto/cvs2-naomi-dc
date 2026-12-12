@@ -1394,6 +1394,12 @@ int start_game(void) {
 #endif
     /* cheats: cvs2.cfg's cheat_vitality_p1, cheat_vitality_p2, cheat_gauge_p1, cheat_gauge_p2 and cheat_time = on, again at
        each start; none in a test run, and none in a netplay game, where one side's cheats would part the two */
+    /* the hitbox overlay: CVS2_HITBOXES (0 or 1), or cvs2.cfg's hitboxes = on (not in a test run); it only draws, so netplay keeps it */
+    if (getenv("CVS2_HITBOXES") != NULL) {
+        host_hitboxes = atoi(getenv("CVS2_HITBOXES")) != 0;
+    } else {
+        host_hitboxes = getenv("CVS2_FRAMES") == NULL && config_flag("hitboxes", "on", "off", 0);
+    }
     host_cheats = 0;
     if (getenv("CVS2_FRAMES") == NULL) {
         host_cheats = (config_flag("cheat_vitality_p1", "on", "off", 0) ? HOST_CHEAT_VITAL_P1 : 0) |

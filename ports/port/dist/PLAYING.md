@@ -224,6 +224,12 @@ combined with any of them. The filters always work on the game's own 640x480 fra
 the game's resolution, not the window's or the renderer's. While a filter is on, the picture is the 640x480
 game frame scaled 2x, so the GPU renderer's higher resolution is not used.
 
+### Hitboxes (`hitboxes`)
+
+`hitboxes = on` draws the hit data over the fight: green hurt boxes, blue push
+boxes and red attack boxes (shots included). It is also on F1's VIDEO tab, and
+`CVS2_HITBOXES=1` turns it on for one run.
+
 ### Language (`language`, the Dreamcast)
 
 The Dreamcast version can play in English with Derek Pascarella's English translation patch, release 1.2
