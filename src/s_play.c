@@ -1351,12 +1351,81 @@ Sint16 round_timer_calc( void )
 	return ( Sys->round_timer1 * 10 - 1 ) / round_timer_tbl[Sys->timer_level] % 10 ;
 }
 
+#if defined( CVS2_CHEATS ) || defined( HOST_PORT )
+/*==============================================================*/
+/*			Cheats: infinite vitality and gauge for both sides,	*/
+/*			and an endless clock. Each is a bit of cheat_flags.	*/
+/*			The ports take them from the host (F1's CHEATS, the	*/
+/*			same bits as naomi_host.h's); other builds have them	*/
+/*			all on when CVS2_CHEATS is defined, else none.		*/
+/*==============================================================*/
+#define CHEAT_VITAL	1	/* vitality kept full */
+#define CHEAT_GAUGE	2	/* power gauge kept full, whatever the groove */
+#define CHEAT_TIME	4	/* the clock held at its start */
+#define CHEAT_ALL	( CHEAT_VITAL | CHEAT_GAUGE | CHEAT_TIME )
+
+#ifdef HOST_PORT
+#define cheat_flags	host_cheats
+#else
+static const Uint8 cheat_flags = CHEAT_ALL ;
+#endif
+
+static void cheat_apply( void )
+{
+	PLAYER_WORK *w ;
+	int i ;
+
+	for( i = 0 ; i < 2 ; i ++ ){
+		w = &player_work[i] ;
+		if( ( cheat_flags & CHEAT_VITAL ) && w->damage_new >= 0 ){
+			w->damage_new = w->damage_max ;
+			w->damage_old = w->damage_max ;	/* so the bar's red part doesn't show */
+		}
+		if( ( cheat_flags & CHEAT_GAUGE ) && w->damage_new >= 0 ){
+			/* the same top-ups as the Dreamcast training's "kept full" (training_check), by groove */
+			switch( w->gauge_type ){
+			case 0 :
+				super_calc( w, 168 ) ;
+				break ;
+			case 1 :
+				super_calc( w, 144 ) ;
+				break ;
+			case 2 :
+				super_calc( w, 192 ) ;
+				break ;
+			case 3 :
+				if( w->sp_gauge != 100 ){
+					super_calc( w, 100 ) ;
+					sp_gauge_up( w ) ;
+				}
+				break ;
+			case 4 :
+				if( !w->power_up_flag ) super_calc( w, 216 ) ;
+				break ;
+			case 5 :
+				if( w->sp_gauge != 72 ){
+					super_calc( w, 72 ) ;
+					sp_gauge_up( w ) ;
+				}
+				break ;
+			}
+		}
+	}
+	if( ( cheat_flags & CHEAT_TIME ) && Sys->timer_type != 3 ){
+		Sys->round_timer0 = round_time_tbl[Sys->timer_type] ;
+	}
+}
+#endif
+
 /*==============================================================*/
 /*			A frame of the fight: the fighters, their hits,		*/
 /*			the screen and the works' lists						*/
 /*==============================================================*/
 static void game_move_sub( void )
 {
+#if defined( CVS2_CHEATS ) || defined( HOST_PORT )
+	cheat_apply() ;	/* before the hits, so none can take a fighter from full to beaten */
+#endif
 	Sys->slow_busy_flag = 0 ;
 	if( Sys->slow_timer0 != 0 ){
 		if( -- Sys->slow_timer1 == 0 ){

@@ -23,6 +23,7 @@
 #endif
 #ifdef HOST_PORT
 extern int host_unlock ;	/* the host's unlock = all: every character in each game, and on the Dreamcast the hidden stages and the options' secrets too */
+extern int host_cheats ;	/* the host's cheats: bits 1 vitality, 2 gauge, 4 clock, kept full for both sides (s_play.c's cheat_apply) */
 extern int host_english ;	/* the host's language = en: the Dreamcast's English patch */
 #endif
 

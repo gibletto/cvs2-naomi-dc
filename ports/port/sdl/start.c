@@ -1392,6 +1392,23 @@ int start_game(void) {
 #ifdef CVS2_NETPLAY
     net_settings(&host_unlock, &host_freeplay, NULL);
 #endif
+    /* cheats: cvs2.cfg's cheat_vitality, cheat_gauge and cheat_time = on, again at each start; none in a test run, and
+       none in a netplay game, where one side's cheats would part the two */
+    host_cheats = 0;
+    if (getenv("CVS2_FRAMES") == NULL) {
+        host_cheats = (config_flag("cheat_vitality", "on", "off", 0) ? HOST_CHEAT_VITAL : 0) |
+                      (config_flag("cheat_gauge", "on", "off", 0) ? HOST_CHEAT_GAUGE : 0) |
+                      (config_flag("cheat_time", "on", "off", 0) ? HOST_CHEAT_TIME : 0);
+    }
+#ifdef CVS2_NETPLAY
+    if (net_play()) {
+        host_cheats = 0;
+    }
+#endif
+    if (host_cheats) {
+        host_log("cheats: vitality %s, gauge %s, time %s", host_cheats & HOST_CHEAT_VITAL ? "on" : "off",
+                 host_cheats & HOST_CHEAT_GAUGE ? "on" : "off", host_cheats & HOST_CHEAT_TIME ? "on" : "off");
+    }
     /* the limiter: CVS2_SNDLIMIT, or cvs2.cfg's sound_limit = on or off (not in a test run), or the host's default */
     if (getenv("CVS2_SNDLIMIT") != NULL) {
         limit = atoi(getenv("CVS2_SNDLIMIT")) != 0;

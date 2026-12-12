@@ -178,6 +178,8 @@ extern uint32_t host_frame_us;      /* netplay: each frame's length for the game
 extern int host_saves_off;          /* netplay: no save read or written; both sides start from the game's defaults */
 extern int host_unlock;             /* unlock = all */
 extern int host_freeplay;           /* freeplay = on */
+extern int host_cheats;             /* HOST_CHEAT_*: infinite vitality, gauge and time, both sides (s_play.c) */
+enum { HOST_CHEAT_VITAL = 1, HOST_CHEAT_GAUGE = 2, HOST_CHEAT_TIME = 4 };
 void host_set_freeplay(int on);     /* and switched while the game runs */
 void* host_user_eeprom(void);       /* the game's settings, as the EEPROM keeps them (nl_am.c), or NULL */
 void* host_user_backup(void);       /* and its book-keeping, as the backup memory does */

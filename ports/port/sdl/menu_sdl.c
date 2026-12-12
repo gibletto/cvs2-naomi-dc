@@ -54,7 +54,7 @@ enum {
 };
 enum {
     ROW_DEFAULTS = ACTIONS, ROW_RENDERER, ROW_PICTURE, ROW_SPRITES, ROW_HUD, ROW_SCALE, ROW_FULL, ROW_SOUND, ROW_OUTPUT,
-    ROW_MODE, ROW_VOLUME, ROW_FREEPLAY, ROW_UNLOCK,
+    ROW_MODE, ROW_VOLUME, ROW_FREEPLAY, ROW_UNLOCK, ROW_CHEAT_VITAL, ROW_CHEAT_GAUGE, ROW_CHEAT_TIME,
 #ifdef CVS2_DC
     ROW_LANGUAGE,
 #endif
@@ -116,6 +116,7 @@ static const char* group(int a) {
     return a == ROW_RENDERER     ? "DISPLAY"
            : a == ROW_SOUND      ? "SOUND"
            : a == ROW_FREEPLAY   ? "GAME"
+           : a == ROW_CHEAT_VITAL ? "CHEATS"
            : a == ROW_DONE       ? ""
                                  : NULL;
 }
@@ -238,6 +239,13 @@ static void change_freeplay(void) {
 static void change_unlock(void) {
     host_unlock = !host_unlock;
     config_set("unlock", host_unlock ? "all" : "off");
+}
+
+/* the cheats (s_play.c's cheat_apply), at once, both sides, each kept in cvs2.cfg: cheat_vitality, cheat_gauge and
+   cheat_time */
+static void change_cheat(int bit, const char* key) {
+    host_cheats ^= bit;
+    config_set(key, host_cheats & bit ? "on" : "off");
 }
 
 /* the sound's limiter (aica.c), at once, kept in cvs2.cfg as sound_limit; off by default, the board's mix exactly */
@@ -393,6 +401,9 @@ static const char* setting(int a, char* buf, size_t size) {
         snprintf(buf, size, "%s", host_freeplay ? "ON" : "OFF");
     } else if (a == ROW_UNLOCK) {
         snprintf(buf, size, "%s", host_unlock ? "ON" : "OFF");
+    } else if (a == ROW_CHEAT_VITAL || a == ROW_CHEAT_GAUGE || a == ROW_CHEAT_TIME) {
+        int bit = a == ROW_CHEAT_VITAL ? HOST_CHEAT_VITAL : a == ROW_CHEAT_GAUGE ? HOST_CHEAT_GAUGE : HOST_CHEAT_TIME;
+        snprintf(buf, size, "%s", host_cheats & bit ? "ON" : "OFF");
     } else if (a == ROW_SOUND) {
         snprintf(buf, size, "%s", aica_limit() ? "ON" : "OFF");
     } else if (a == ROW_OUTPUT) {
@@ -484,6 +495,9 @@ static const char* row_name(int a) {
     case ROW_VOLUME: return "VOLUME";
     case ROW_FREEPLAY: return "FREE PLAY";
     case ROW_UNLOCK: return "UNLOCK ALL";
+    case ROW_CHEAT_VITAL: return "INFINITE VITALITY";
+    case ROW_CHEAT_GAUGE: return "INFINITE GAUGE";
+    case ROW_CHEAT_TIME: return "INFINITE TIME";
 #ifdef CVS2_DC
     case ROW_LANGUAGE: return "DC LANGUAGE*";
 #endif
@@ -648,6 +662,12 @@ static void act(int up, int down, int left, int right, int enter, int reset, int
         }
     } else if ((left || right || enter) && row == ROW_UNLOCK) {
         change_unlock();
+    } else if ((left || right || enter) && row == ROW_CHEAT_VITAL) {
+        change_cheat(HOST_CHEAT_VITAL, "cheat_vitality");
+    } else if ((left || right || enter) && row == ROW_CHEAT_GAUGE) {
+        change_cheat(HOST_CHEAT_GAUGE, "cheat_gauge");
+    } else if ((left || right || enter) && row == ROW_CHEAT_TIME) {
+        change_cheat(HOST_CHEAT_TIME, "cheat_time");
     } else if (enter && row == ROW_TEST) {
         close_menu();
         ask = MENU_ASK_TEST;
