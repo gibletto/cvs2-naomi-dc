@@ -11,9 +11,11 @@
 #include "savestate.h"
 #include "naomi_host.h"
 #include "naomi_state.h"
+#include "../nl/nl_port.h"
 
 typedef struct {
     STATE* state;
+    NL_SNAP* textures;          /* the host's textures: references to their sources where those are still in memory */
     unsigned frame;
     uint32_t* picture;
     uint32_t thumb[SS_THUMB_W * SS_THUMB_H];
@@ -41,6 +43,7 @@ void ss_prepare(void) {
         setenv("CVS2_STATE_UNDO", "0", 1);
     }
     board_state_on();
+    nl_tex_origins = 1;         /* each texture load notes its source: a state keeps a reference, not the texels */
 }
 
 int ss_available(void) {
@@ -105,6 +108,8 @@ void ss_step(int way) {
 static void let_go(int n) {
     free(slot[n].state);
     free(slot[n].picture);
+    nl_snap_free(slot[n].textures);
+    slot[n].textures = NULL;
     slot[n].state = NULL;
     slot[n].picture = NULL;
     slot[n].frame = 0;
@@ -174,6 +179,26 @@ static void do_save(int n, const uint32_t* (*grab)(void), unsigned frame) {
         MSG("NOT ENOUGH MEMORY FOR ANOTHER STATE");
         return;
     }
+    {
+        NL_SNAP* snap = nl_snap_save();
+        int refs, copies;
+        size_t bytes;
+        if (snap == NULL) {
+            if (slot[n].state == NULL) {
+                free(s);
+            }
+            if (slot[n].picture == NULL) {
+                free(copy);
+            }
+            MSG("NOT ENOUGH MEMORY FOR ANOTHER STATE");
+            return;
+        }
+        nl_snap_counts(snap, &refs, &copies, &bytes);
+        host_log("savestate: slot %d's textures: %d kept as references to their sources, %d kept whole (%lu KB)", n + 1,
+                 refs, copies, (unsigned long)(bytes >> 10));
+        nl_snap_free(slot[n].textures);
+        slot[n].textures = snap;
+    }
     pic = grab();
     state_save(s);
     memcpy(copy, pic, sizeof(uint32_t) * SS_PIC_W * SS_PIC_H);
@@ -195,6 +220,7 @@ static int do_load(int n) {
         host_log("savestate: slot %d couldn't be loaded", n + 1);
         return 0;
     }
+    nl_snap_load(slot[n].textures);     /* after the game's state: the textures made again from the memory it put back */
     say("LOADED SLOT %d", n);
     host_log("savestate: slot %d loaded (saved at frame %u)", n + 1, slot[n].frame);
     return 1;

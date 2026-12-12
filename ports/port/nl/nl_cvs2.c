@@ -233,6 +233,54 @@ void nl_surface_freed(int index) {
     }
 }
 
+/* a save state's copies of the surfaces (nl_snap_save, nl_tex.c) and their return after the game's state is back, whose
+   param[].surface the state has as they were then */
+typedef struct {
+    uint8_t* copy[NL_MAX_TEX];
+    size_t bytes[NL_MAX_TEX];
+} SURF_SNAP;
+
+void* nl_surface_snap(void) {
+    SURF_SNAP* s = calloc(1, sizeof *s);
+    int i;
+    if (s == NULL) {
+        return NULL;
+    }
+    for (i = 0; i < NL_MAX_TEX; i++) {
+        if (surfaces[i] != NULL && surface_bytes[i] != 0 && (s->copy[i] = malloc(surface_bytes[i])) != NULL) {
+            memcpy(s->copy[i], surfaces[i], surface_bytes[i]);
+            s->bytes[i] = surface_bytes[i];
+        }
+    }
+    return s;
+}
+
+void nl_surface_snap_load(const void* snap) {
+    const SURF_SNAP* s = snap;
+    int i;
+    for (i = 0; i < NL_MAX_TEX; i++) {
+        free(surfaces[i]);
+        surfaces[i] = NULL;
+        surface_bytes[i] = 0;
+        if (s != NULL && s->copy[i] != NULL && (surfaces[i] = malloc(s->bytes[i])) != NULL) {
+            memcpy(surfaces[i], s->copy[i], s->bytes[i]);
+            surface_bytes[i] = s->bytes[i];
+        }
+        if (param[i].surface != NULL || surfaces[i] != NULL) {
+            param[i].surface = surfaces[i];
+        }
+    }
+}
+
+void nl_surface_snap_free(void* snap) {
+    SURF_SNAP* s = snap;
+    int i;
+    for (i = 0; s != NULL && i < NL_MAX_TEX; i++) {
+        free(s->copy[i]);
+    }
+    free(s);
+}
+
 /* at a restart: the copies given back */
 void nl_surface_free_all(void) {
     int i;

@@ -849,11 +849,34 @@ static int tex_load(NL_TEX* t, const NLthd* thd) {
     return t->loaded;
 }
 
+int nl_tex_origins;
+
+static int in_game_ram(const void* p, size_t n) {
+    uintptr_t a = (uintptr_t)p, base = (uintptr_t)HOST_RAM(SH4_RAM_BASE);
+    return a >= base && a - base + n <= host_ram_size;
+}
+
+/* the source a texture was just made from, when a save state can find it again: in the game's memory, and (the hash
+   being what says it is still the same) only taken when states are in use */
+static void note_origin(NL_TEX* t, const void* src, int type, int w, int h, int made) {
+    size_t n = made && src != NULL && w > 0 && h > 0 ? source_size(type >> 8 & 0xff, w, h) : 0;
+    if (nl_tex_origins && n != 0 && in_game_ram(src, n)) {
+        t->origin = src;
+        t->origin_n = n;
+        t->origin_hash = source_hash64(src, n);
+    } else {
+        t->origin = NULL;
+        t->origin_n = 0;
+        t->origin_hash = 0;
+    }
+}
+
 int nl_tex_load(NL_TEX* t, const NLthd* thd) {
     PROF_START(t0);
     fl.tex_calls++;
     uint64_t f0 = fl_now();
     int r = tex_load(t, thd);
+    note_origin(t, thd->address, thd->type, thd->width, thd->height, r);
     fl.tex_ns += fl_now() - f0;
     last_load[t - nl_tex].serial = t->tex.serial;
     PROF_STOP(PZ_NL_TEX, t0);
@@ -1050,6 +1073,7 @@ static int reload(NL_TEX* t, const void* texels, int side) {
         unpack_again(t, texels, bytes, texel);
         fl.conv_ns += fl_now() - c0; fl.tex_conv++;
     }
+    note_origin(t, side != 0 ? NULL : texels, t->type, t->tex.width, t->tex.height, 1);     /* a corner's: not one to remake */
     PROF_STOP(PZ_NL_TEX, t0);
     return 1;
 }
@@ -1066,6 +1090,7 @@ int nl_tex_reload_part(NL_TEX* t, const void* texels, size_t off, size_t n) {
     size_t kept;
     uint8_t* at;
     PROF_START(t0);
+    t->origin = NULL;       /* some of its texels change on their own: not one a source can make again */
     if (!t->loaded || t->later != 0 || t->tex.corner != 0 || t->kept_from != texels ||
         texels_made(t->type, t->tex.width, t->tex.height) ||
         source_bytes(kind, t->tex.width, t->tex.height) <= CACHE_SOURCE) {
@@ -1176,6 +1201,7 @@ void nl_tex_free(NL_TEX* t) {
 #endif
     t->loaded = 0;
     t->later = 0;
+    t->origin = NULL;
     retire(t->tex.texels);
     t->tex.texels = NULL;
     t->tex.levels = 0;
@@ -1189,6 +1215,153 @@ size_t nl_tex_held(void) {
         n += nl_tex[i].bytes;
     }
     return n;
+}
+
+/* ---- a save state's record of the table (savestate.c) ---- */
+void* nl_surface_snap(void);
+void nl_surface_snap_load(const void* snap);
+void nl_surface_snap_free(void* snap);
+
+typedef struct {
+    NL_TEX t;                   /* its fields as they were (the pointers are made again) */
+    uint8_t mode;               /* 0 not loaded, 1 made again from its origin, 2 kept whole */
+    uint8_t* block;             /* mode 2: a copy of its texels, t.bytes of them */
+    int mip_in[11], tw_in;
+    size_t mip_at[11], tw_at;
+    uint64_t loaded_hash;
+    uint8_t hash_ok;
+} SNAP_TEX;
+
+struct NL_SNAP {
+    SNAP_TEX tex[NL_MAX_TEX];
+    void* surfaces;
+};
+
+static int in_block(const void* p, const void* base, size_t n) {
+    return p != NULL && (const uint8_t*)p >= (const uint8_t*)base && (const uint8_t*)p < (const uint8_t*)base + n;
+}
+
+NL_SNAP* nl_snap_save(void) {
+    NL_SNAP* s = host_try_calloc(1, sizeof *s);
+    int i, k;
+    if (s == NULL) {
+        return NULL;
+    }
+    for (i = 0; i < NL_MAX_TEX; i++) {
+        const NL_TEX* t = &nl_tex[i];
+        SNAP_TEX* e = &s->tex[i];
+        e->t = *t;
+        e->loaded_hash = loaded_hash[i];
+        e->hash_ok = hash_ok[i];
+        if (!t->loaded || t->tex.texels == NULL || t->bytes == 0) {
+            continue;
+        }
+        /* its source still there as it was, and nothing about the texture changed since it was made from it */
+        if (t->origin != NULL && t->later == 0 && t->tex.corner == 0 && in_game_ram(t->origin, t->origin_n) &&
+            source_hash64(t->origin, t->origin_n) == t->origin_hash) {
+            e->mode = 1;
+            continue;
+        }
+        e->mode = 2;
+        e->block = host_try_malloc(t->bytes);
+        if (e->block == NULL) {
+            nl_snap_free(s);
+            return NULL;
+        }
+        memcpy(e->block, t->tex.texels, t->bytes);
+        for (k = 1; k <= t->tex.levels && k < 11; k++) {
+            if ((e->mip_in[k] = in_block(t->tex.mip[k], t->tex.texels, t->bytes)) != 0) {
+                e->mip_at[k] = (size_t)((const uint8_t*)t->tex.mip[k] - (const uint8_t*)t->tex.texels);
+            }
+        }
+        if ((e->tw_in = in_block(t->tex.twiddled, t->tex.texels, t->bytes)) != 0) {
+            e->tw_at = (size_t)((const uint8_t*)t->tex.twiddled - (const uint8_t*)t->tex.texels);
+        }
+    }
+    s->surfaces = nl_surface_snap();
+    return s;
+}
+
+void nl_snap_counts(const NL_SNAP* s, int* refs, int* copies, size_t* copy_bytes) {
+    int i;
+    *refs = *copies = 0;
+    *copy_bytes = 0;
+    for (i = 0; i < NL_MAX_TEX; i++) {
+        *refs += s->tex[i].mode == 1;
+        if (s->tex[i].mode == 2) {
+            (*copies)++;
+            *copy_bytes += s->tex[i].t.bytes;
+        }
+    }
+}
+
+void nl_snap_load(const NL_SNAP* s) {
+    int i, k;
+    int was = nl_tex_origins;
+    nl_tex_origins = 1;
+    /* what the host holds now goes: the game's state has no pointer to any of it */
+    for (i = 0; i < NL_MAX_TEX; i++) {
+        let_go(nl_tex[i].tex.texels);
+        memset(&nl_tex[i], 0, sizeof nl_tex[i]);
+        loaded_hash[i] = 0;
+        hash_ok[i] = 0;
+        reload_ok[i] = 0;
+        memset(&last_load[i], 0, sizeof last_load[i]);
+    }
+    for (i = 0; i < NL_MAX_TEX; i++) {
+        NL_TEX* t = &nl_tex[i];
+        const SNAP_TEX* e = &s->tex[i];
+        if (e->mode == 1) {
+            /* made again from the same source, which the game's state put back where it was */
+            NLthd thd;
+            thd.width = (int16_t)e->t.tex.width;
+            thd.height = (int16_t)e->t.tex.height;
+            thd.type = e->t.type;
+            thd.address = (void*)(uintptr_t)e->t.origin;
+            thd.globl_index = i;
+            tex_load(t, &thd);
+            note_origin(t, e->t.origin, e->t.type, e->t.tex.width, e->t.tex.height, t->loaded);
+        } else if (e->mode == 2) {
+            uint8_t* p = host_try_malloc(e->t.bytes);
+            *t = e->t;
+            t->tex.texels = NULL;
+            if (p != NULL) {
+                memcpy(p, e->block, e->t.bytes);
+                t->tex.texels = p;
+                for (k = 1; k <= t->tex.levels && k < 11; k++) {
+                    t->tex.mip[k] = e->mip_in[k] ? p + e->mip_at[k] : NULL;
+                }
+                t->tex.twiddled = e->tw_in ? p + e->tw_at : NULL;
+                t->tex.serial = ++serials;
+                loaded_hash[i] = e->loaded_hash;
+                hash_ok[i] = e->hash_ok;
+            } else {
+                t->loaded = 0, t->later = 0, t->bytes = 0, t->tex.levels = 0;
+            }
+        }
+        if (e->mode != 0) {
+            t->palette = e->t.palette;
+            t->used = e->t.used;
+        }
+#ifdef RD_TEX_BOXES
+        t->tex.box_from = t->tex.box_to = t->tex.box_frame = 0;
+#endif
+    }
+    nl_tex_origins = was;
+    nl_surface_snap_load(s->surfaces);
+    rd_palette_serial++;
+}
+
+void nl_snap_free(NL_SNAP* s) {
+    int i;
+    if (s == NULL) {
+        return;
+    }
+    for (i = 0; i < NL_MAX_TEX; i++) {
+        free(s->tex[i].block);
+    }
+    nl_surface_snap_free(s->surfaces);
+    free(s);
 }
 
 /* when the board stops */

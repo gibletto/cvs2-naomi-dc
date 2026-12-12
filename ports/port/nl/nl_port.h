@@ -27,6 +27,10 @@ typedef struct {
     size_t later;       /* with nl_tex_later: where in texels its source waits for its first draw, else 0 */
     uint32_t used;      /* the frame given to the renderer that last drew it */
     const void* kept_from;  /* the texels its whole kept source was last copied from, or NULL */
+    const void* origin;     /* where its texels were last made from, in the game's memory, and what was there then (its
+                               length and hash), or NULL when it isn't known: a save state then keeps the texels */
+    size_t origin_n;
+    uint64_t origin_hash;
 } NL_TEX;
 
 #define NL_MAX_TEX 0x1000
@@ -39,6 +43,16 @@ int nl_tex_load(NL_TEX* t, const NLthd* thd);
 int nl_tex_reload(NL_TEX* t, const void* texels);
 int nl_tex_reload_part(NL_TEX* t, const void* texels, size_t off, size_t n);   /* off to off + n changed */
 void nl_tex_use(NL_TEX* t);         /* before a draw takes its texels */
+/* a save state's record of the textures the host holds, which the game's own state has no copy of. A texture whose
+   source is still in the game's memory, as it was when the texture was made, is kept as a reference to it, and made
+   again from it after the game's state is put back; one whose source is gone (the game reused the memory) is kept
+   whole. nl_snap_load goes after the game's state is back, and lets go of the host's own */
+typedef struct NL_SNAP NL_SNAP;
+NL_SNAP* nl_snap_save(void);
+void nl_snap_load(const NL_SNAP* s);
+void nl_snap_free(NL_SNAP* s);
+void nl_snap_counts(const NL_SNAP* s, int* refs, int* copies, size_t* copy_bytes);
+extern int nl_tex_origins;      /* set: each load records its source's hash, which a save state needs */
 void nl_tex_free(NL_TEX* t);        /* the game's free: its texels given back when the renderer is past them */
 void nl_tex_frame(void);            /* before each frame is given to the renderer */
 void nl_tex_free_all(void);
