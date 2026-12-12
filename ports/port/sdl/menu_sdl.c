@@ -19,6 +19,7 @@
 #include "snd.h"
 #ifdef CVS2_NETPLAY
 #include "netmenu_sdl.h"
+#include "net_play.h"
 #endif
 
 enum { SCALE = 2, CW = 6 * SCALE, CH = 16, LEFT = 32, TOP = 16 };     /* 29 lines, more a line closer */
@@ -46,7 +47,7 @@ static const char* const labels[ACTIONS] = {
 
 /* CONTROLS has the keys and ROW_DEFAULTS, SETTINGS the rest; NETPLAY is netmenu_sdl.c's */
 enum {
-    PAGE_CONTROLS, PAGE_SETTINGS,
+    PAGE_CONTROLS, PAGE_SETTINGS, PAGE_CHEATS,
 #ifdef CVS2_NETPLAY
     PAGE_NETPLAY,
 #endif
@@ -62,6 +63,19 @@ enum {
     ROW_DISC,
 #endif
     ROW_TEST, ROW_RESTART, ROW_DONE, ROW_EXIT, ROWS
+};
+/* the CHEATS page's rows, after the others': each a bit of host_cheats (s_play.c's cheat_apply) and its key in cvs2.cfg */
+enum { ROW_CHEAT_FIRST = ROWS, CHEATS = 5, CHEAT_ROWS = ROW_CHEAT_FIRST + CHEATS };
+static const struct {
+    const char* name;
+    int bit;
+    const char* key;
+} cheats[CHEATS] = {
+    { "INFINITE VITALITY P1", HOST_CHEAT_VITAL_P1, "cheat_vitality_p1" },
+    { "INFINITE VITALITY P2", HOST_CHEAT_VITAL_P2, "cheat_vitality_p2" },
+    { "INFINITE GAUGE P1", HOST_CHEAT_GAUGE_P1, "cheat_gauge_p1" },
+    { "INFINITE GAUGE P2", HOST_CHEAT_GAUGE_P2, "cheat_gauge_p2" },
+    { "INFINITE TIME", HOST_CHEAT_TIME, "cheat_time" },
 };
 
 /* the scaling (main_sdl.c's) and the borders round a picture smaller than the window */
@@ -240,6 +254,19 @@ static void change_unlock(void) {
     config_set("unlock", host_unlock ? "all" : "off");
 }
 
+/* the cheats (s_play.c's cheat_apply), at once, both sides, each kept in cvs2.cfg: cheat_vitality, cheat_gauge and
+   cheat_time */
+static void change_cheat(int bit, const char* key) {
+#ifdef CVS2_NETPLAY
+    if (net_on()) {
+        host_cheats = 0;    /* none in a netplay session */
+        return;
+    }
+#endif
+    host_cheats ^= bit;
+    config_set(key, host_cheats & bit ? "on" : "off");
+}
+
 /* the sound's limiter (aica.c), at once, kept in cvs2.cfg as sound_limit; off by default, the board's mix exactly */
 static void change_sound(void) {
     aica_set_limit(!aica_limit());
@@ -393,6 +420,8 @@ static const char* setting(int a, char* buf, size_t size) {
         snprintf(buf, size, "%s", host_freeplay ? "ON" : "OFF");
     } else if (a == ROW_UNLOCK) {
         snprintf(buf, size, "%s", host_unlock ? "ON" : "OFF");
+    } else if (a >= ROW_CHEAT_FIRST && a < CHEAT_ROWS) {
+        snprintf(buf, size, "%s", host_cheats & cheats[a - ROW_CHEAT_FIRST].bit ? "ON" : "OFF");
     } else if (a == ROW_SOUND) {
         snprintf(buf, size, "%s", aica_limit() ? "ON" : "OFF");
     } else if (a == ROW_OUTPUT) {
@@ -471,6 +500,9 @@ static const char* shown(const BINDING* b, char* buf, size_t size) {
 }
 
 static const char* row_name(int a) {
+    if (a >= ROW_CHEAT_FIRST && a < CHEAT_ROWS) {
+        return cheats[a - ROW_CHEAT_FIRST].name;
+    }
     switch (a) {
     case ROW_RENDERER: return "RENDERER";
     case ROW_PICTURE: return "PICTURE";
@@ -508,15 +540,31 @@ void menu_draw(uint32_t* frame, int w, int h) {
         frame[i] = 0xFF000000u | ((frame[i] >> 4) & 0x0F0F0Fu);     /* a sixteenth, so the menu reads over anything */
     }
     draw_text(0, 0, "CONTROLS", page == PAGE_CONTROLS ? WHITE : HEAD);
-    draw_text(11, 0, "SETTINGS", page == PAGE_SETTINGS ? WHITE : HEAD);
-    draw_text(34, 0, "TAB/LB/RB PAGE", GREY);
+    draw_text(10, 0, "SETTINGS", page == PAGE_SETTINGS ? WHITE : HEAD);
+    draw_text(20, 0, "CHEATS", page == PAGE_CHEATS ? WHITE : HEAD);
+    draw_text(38, 0, "TAB/LB/RB", GREY);
 #ifdef CVS2_NETPLAY
-    draw_text(22, 0, "NETPLAY", page == PAGE_NETPLAY ? WHITE : HEAD);
+    draw_text(28, 0, "NETPLAY", page == PAGE_NETPLAY ? WHITE : HEAD);
     if (page == PAGE_NETPLAY) {
         netmenu_draw(frame, w, h, line_h, n);
         return;
     }
 #endif
+    if (page == PAGE_CHEATS) {
+        /* few rows, so a blank line between each: both players, at once */
+        line_h = CH;
+        draw_text(0, 2, "EACH TAKES EFFECT AT ONCE; OFF IN NETPLAY", HEAD);
+        for (a = ROW_CHEAT_FIRST; a < CHEAT_ROWS; a++) {
+            int at = 4 + (a - ROW_CHEAT_FIRST) * 2;
+            uint32_t color = a == row ? YELLOW : WHITE;
+            snprintf(line, sizeof line, "< %s >", setting(a, one, sizeof one));
+            draw_text(1, at, row_name(a), color);
+            draw_text(23, at, line, color);
+        }
+        draw_text(0, 5 + CHEATS * 2, "UP/DOWN CHOOSE   LEFT/RIGHT CHANGE", GREY);
+        draw_text(0, 6 + CHEATS * 2, "ENTER/A SELECT   ESC/B DONE", GREY);
+        return;
+    }
     if (page == PAGE_SETTINGS) {
         for (a = ROW_RENDERER; a < ROWS; a++) {
             uint32_t color = row_off(a) ? GREY : a == row ? YELLOW : WHITE;
@@ -582,7 +630,7 @@ static void take(const BINDING* b) {
 /* the next tab (way 1) or the one before (-1), at its first row */
 static void turn_page(int way) {
     page = (page + way + PAGES) % PAGES;
-    row = page == PAGE_SETTINGS ? ROW_RENDERER : 0;
+    row = page == PAGE_SETTINGS ? ROW_RENDERER : page == PAGE_CHEATS ? ROW_CHEAT_FIRST : 0;
 #ifdef CVS2_NETPLAY
     if (page == PAGE_NETPLAY) {
         netmenu_open();
@@ -615,8 +663,8 @@ static int closing(const SDL_Event* e) {
 
 /* up or down a row on this page, round, past the rows that are hidden or off */
 static void move(int way) {
-    int first = page == PAGE_CONTROLS ? 0 : ROW_RENDERER;
-    int count = page == PAGE_CONTROLS ? ROW_DEFAULTS + 1 : ROWS - ROW_RENDERER;
+    int first = page == PAGE_CONTROLS ? 0 : page == PAGE_CHEATS ? ROW_CHEAT_FIRST : ROW_RENDERER;
+    int count = page == PAGE_CONTROLS ? ROW_DEFAULTS + 1 : page == PAGE_CHEATS ? CHEATS : ROWS - ROW_RENDERER;
     do {
         row = first + (row - first + way + count) % count;
     } while (row_hidden(row) || row_off(row));
@@ -648,6 +696,8 @@ static void act(int up, int down, int left, int right, int enter, int reset, int
         }
     } else if ((left || right || enter) && row == ROW_UNLOCK) {
         change_unlock();
+    } else if ((left || right || enter) && row >= ROW_CHEAT_FIRST && row < CHEAT_ROWS) {
+        change_cheat(cheats[row - ROW_CHEAT_FIRST].bit, cheats[row - ROW_CHEAT_FIRST].key);
     } else if (enter && row == ROW_TEST) {
         close_menu();
         ask = MENU_ASK_TEST;

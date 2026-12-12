@@ -14,6 +14,7 @@ extern char host_span_data_begin[], host_span_data_end[], host_span_bss_begin[],
 HOST_ARCADE host_arcade;
 /* the front end's settings, here so that the switch to the test program and back keeps them */
 int host_freeplay;
+int host_cheats;    /* HOST_CHEAT_* bits, from cvs2.cfg and F1's CHEATS; never in netplay or a test run */
 int host_unlock;    /* the Dreamcast's bosses and hidden stages open for each game (o_sub1.c), never saved */
 uint32_t host_tex_serials;
 

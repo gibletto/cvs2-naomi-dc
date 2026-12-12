@@ -194,6 +194,18 @@ on. `earned` (the default, also `off`) keeps only what you've won. The log says 
 Your memory card still only keeps what you really won. A groove saved over 4000 points stays out of network games,
 as in the original.
 
+### Cheats (`cheat_vitality_p1`, `cheat_vitality_p2`, `cheat_gauge_p1`, `cheat_gauge_p2`, `cheat_time`)
+
+F1's CHEATS tab works on every version, and takes effect at once. Each is `on` or `off` (the default) in `cvs2.cfg`,
+and the menu keeps your choice there.
+
+- `cheat_vitality_p1` and `cheat_vitality_p2`: that player's vitality stays full.
+- `cheat_gauge_p1` and `cheat_gauge_p2`: that player's power gauge stays full, in every groove.
+- `cheat_time`: the round's clock stays at its start.
+
+With vitality and time both on, a round never ends. Quit it from F1 or the game's own menu. They're off in netplay
+games, which stay in step on both sides, and in test runs.
+
 ### Language (`language`, the Dreamcast)
 
 The Dreamcast version can play in English with Derek Pascarella's English translation patch, release 1.2
