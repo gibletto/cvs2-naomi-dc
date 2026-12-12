@@ -353,7 +353,7 @@ void netmenu_draw(uint32_t* frame, int w, int h, int lh, int foot) {
                 GREY);
         text_at(0, foot - 3, "ONLY CHANGES YOUR SIDE, NOT THEIRS", GREY);
     }
-    text_at(0, foot - 1, "UP/DOWN CHOOSE   LEFT/RIGHT CHANGE", GREY);
+    text_at(0, foot - 1, "UP/DOWN CHOOSE  LEFT/RIGHT CHANGE  TAB/LB/RB PAGE", GREY);
     text_at(0, foot, row == ROW_JOIN ? "ENTER/A JOIN   ESC/B DONE" : "ENTER/A SELECT   ESC/B DONE", GREY);
 }
 

@@ -37,5 +37,6 @@ void sdl_audio_mode_changed(void);          /* audio_exclusive, at once */
 void sdl_audio_turn(int paused);            /* main_sdl.c, each turn: the menu open over the game, or not */
 void page_show(const uint32_t* pixels);     /* main_sdl.c: a screen of the front end's own, RD_WIDTH by RD_HEIGHT */
 int page_window_event(const SDL_Event* e);  /* the window's keys and changes on such a screen: 1 when it took one */
+void menu_open_states(void);                /* menu_sdl.c: the menu opened on its STATES tab (a test run's CVS2_SS_MENU) */
 
 #endif
