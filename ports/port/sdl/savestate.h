@@ -29,6 +29,10 @@ void ss_request_clear(int slot);
    front end's count of them. Returns 1 when a state was put back (the front end then drops what it kept of its own) */
 int ss_service(const uint32_t* (*grab)(void), unsigned frame);
 const char* ss_message(void);       /* what the last request came to, for the menu */
+unsigned ss_serial(void);           /* changes with each message, so that a front end can show each once */
+int ss_current(void);               /* the slot the keys and the menu act on */
+void ss_select(int slot);
+void ss_step(int way);              /* the next slot (1) or the one before (-1), and its number as a message */
 void ss_script(unsigned frame);     /* a test run's requests for this frame (CVS2_SS) */
 void ss_reset(void);                /* the game changed: every slot let go */
 

@@ -42,7 +42,7 @@ game's own window, so it works with a controller in Steam's Game Mode.
 | start           | 1               | 2               |
 
 - 5: coin. 9: service.
-- F1: the menu, on three tabs. On a pad, hold the right shoulder and press Back. Tab, or a shoulder button on a pad,
+- F1: the menu, on tabs. On a pad, hold the right shoulder and press Back. Tab, or a shoulder button on a pad,
   changes the tab. Shift+Tab goes back. Escape (B on a pad) closes the menu.
   - CONTROLS: press Enter on a control and then the key or button you want. Delete puts it back to its default.
     DEFAULT CONTROLS puts back all of one player's.
@@ -50,9 +50,14 @@ game's own window, so it works with a controller in Steam's Game Mode.
     effect from the next start. Change one and it shows (NEW), and RESTART THE GAME becomes RESTART TO TAKE THE
     CHANGES.
   - NETPLAY: host or join a game, and its mode and input delay (see [Netplay](#netplay)).
+  - STATES: ten save state slots, each with a picture of the frame it was saved at. Enter (A on a pad) loads the slot,
+    S (X) saves into it and Delete (Y) clears it. Loading closes the menu.
 - F2: the arcade's test button. It opens the arcade's own test menu (its settings, book-keeping and board tests),
   using player 1's controls. Pick EXIT to go back to the game.
 - F3: frame times.
+- F5: save a state into the chosen slot. F8: load it. F6 and F7: the slot before and after (the menu's STATES tab shows
+  them all). The states are kept in memory, so they're gone when the game closes, and the game's switch or restart clears
+  them. Not in netplay.
 - P or Pause: pause, and press again to carry on. P only works if no control uses it. Not in netplay.
 - F9: switch between the arcade and the Dreamcast.
 - F10: scaling (integer, fit, stretch).

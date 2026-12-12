@@ -436,7 +436,6 @@ static const char* setting(int a, char* buf, size_t size) {
 }
 
 static int open_, page, player, row, waiting;
-static int st_sel;          /* the STATES tab's slot */
 static int ask;             /* MENU_ASK_*, for main_sdl.c */
 static int nav_axis[2];     /* so a push moves once */
 
@@ -514,7 +513,7 @@ static void states_draw(int n) {
     }
     for (i = 0; i < SS_SLOTS; i++) {
         const uint32_t* t = ss_thumb(i);
-        int sel = i == st_sel;
+        int sel = i == ss_current();
         c = i % 5, r = i / 5;
         x = LEFT + c * (SS_THUMB_W + 4);
         y = TOP + 2 * line_h + r * (SS_THUMB_H + line_h + 8);
@@ -677,20 +676,20 @@ static void states_act(int up, int down, int left, int right, int load, int save
     if (back) {
         close_menu();
     } else if (up || down) {
-        st_sel = (st_sel + 5) % SS_SLOTS;
+        ss_select(ss_current() + 5);
     } else if (left) {
-        st_sel = (st_sel + SS_SLOTS - 1) % SS_SLOTS;
+        ss_select(ss_current() - 1);
     } else if (right) {
-        st_sel = (st_sel + 1) % SS_SLOTS;
+        ss_select(ss_current() + 1);
     } else if (load) {
-        ss_request_load(st_sel);
-        if (ss_used(st_sel)) {
+        ss_request_load(ss_current());
+        if (ss_used(ss_current())) {
             close_menu();       /* back to the game, as it was */
         }
     } else if (save) {
-        ss_request_save(st_sel);
+        ss_request_save(ss_current());
     } else if (clear) {
-        ss_request_clear(st_sel);
+        ss_request_clear(ss_current());
     }
 }
 

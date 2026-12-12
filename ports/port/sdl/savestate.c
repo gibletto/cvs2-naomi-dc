@@ -23,6 +23,10 @@ static SLOT slot[SS_SLOTS];
 static int want = -1, want_slot;        /* 0 save, 1 load, 2 clear */
 static int inited, broken;
 static char message[80] = "";
+static unsigned serial;             /* counts the messages, for a front end that shows each once */
+static int current;                 /* the slot the keys and the menu act on */
+
+#define MSG(...) (snprintf(message, sizeof message, __VA_ARGS__), serial++)
 
 #ifdef CVS2_NETPLAY
 #include "net_play.h"
@@ -80,6 +84,24 @@ const char* ss_message(void) {
     return message;
 }
 
+unsigned ss_serial(void) {
+    return serial;
+}
+
+int ss_current(void) {
+    return current;
+}
+
+void ss_select(int n) {
+    current = (n % SS_SLOTS + SS_SLOTS) % SS_SLOTS;
+}
+
+/* the keys' slot changed by way: its number and whether it holds a state, as a message */
+void ss_step(int way) {
+    ss_select(current + way);
+    MSG(ss_used(current) ? "SLOT %d" : "SLOT %d (EMPTY)", current + 1);
+}
+
 static void let_go(int n) {
     free(slot[n].state);
     free(slot[n].picture);
@@ -121,7 +143,7 @@ static void thumb_make(uint32_t* to, const uint32_t* pic) {
 }
 
 static void say(const char* fmt, int n) {
-    snprintf(message, sizeof message, fmt, n + 1);
+    MSG(fmt, n + 1);
 }
 
 static void do_save(int n, const uint32_t* (*grab)(void), unsigned frame) {
@@ -129,12 +151,12 @@ static void do_save(int n, const uint32_t* (*grab)(void), unsigned frame) {
     STATE* s;
     uint32_t* copy;
     if (!board_waited()) {
-        snprintf(message, sizeof message, "THE GAME ISN'T AT A POINT A STATE CAN BE KEPT");
+        MSG("THE GAME ISN'T AT A POINT A STATE CAN BE KEPT");
         return;
     }
     if (!inited) {
         if (!state_init()) {
-            snprintf(message, sizeof message, "THE GAME'S STATE CAN'T BE KEPT");
+            MSG("THE GAME'S STATE CAN'T BE KEPT");
             broken = 1;
             return;
         }
@@ -149,7 +171,7 @@ static void do_save(int n, const uint32_t* (*grab)(void), unsigned frame) {
         if (slot[n].picture == NULL) {
             free(copy);
         }
-        snprintf(message, sizeof message, "NOT ENOUGH MEMORY FOR ANOTHER STATE");
+        MSG("NOT ENOUGH MEMORY FOR ANOTHER STATE");
         return;
     }
     pic = grab();
@@ -169,7 +191,7 @@ static int do_load(int n) {
         return 0;
     }
     if (!state_load(slot[n].state)) {
-        snprintf(message, sizeof message, "THE STATE COULDN'T BE LOADED");
+        MSG("THE STATE COULDN'T BE LOADED");
         host_log("savestate: slot %d couldn't be loaded", n + 1);
         return 0;
     }
@@ -185,7 +207,7 @@ int ss_service(const uint32_t* (*grab)(void), unsigned frame) {
     }
     want = -1;
     if (!ss_available()) {
-        snprintf(message, sizeof message, "NO SAVE STATES DURING NETPLAY");
+        MSG("NO SAVE STATES DURING NETPLAY");
         return 0;
     }
     if (n < 0 || n >= SS_SLOTS) {

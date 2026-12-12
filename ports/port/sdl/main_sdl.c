@@ -787,8 +787,41 @@ static void print_update(void) {
 enum { TIMES_W = 240, TIMES_H = 12 };
 static int times_on;
 static SDL_Texture* times_tex;
+static SDL_Texture* toast_tex;      /* the save states' message, shown for two seconds */
+static int toast_left;
+static unsigned toast_seen;
 static Uint64 game_ticks, draw_ticks, present_ticks, times_start;
 static unsigned times_frames;
+
+/* a save state's message (savestate.c), top left under the frame times, for two seconds */
+static void toast_show(void) {
+    static uint32_t text[TIMES_W * TIMES_H];
+    int i;
+    if (ss_serial() != toast_seen) {
+        toast_seen = ss_serial();
+        toast_left = 120;
+        if (toast_tex == NULL) {
+            toast_tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, TIMES_W, TIMES_H);
+            if (toast_tex != NULL) {
+                SDL_SetTextureBlendMode(toast_tex, SDL_BLENDMODE_BLEND);
+#ifdef CVS2_SDL3
+                SDL_SetTextureScaleMode(toast_tex, SDL_SCALEMODE_NEAREST);
+#endif
+            }
+        }
+        if (toast_tex != NULL) {
+            for (i = 0; i < TIMES_W * TIMES_H; i++) {
+                text[i] = 0xA0000000u;
+            }
+            menu_text(text, TIMES_W, TIMES_H, 3, 2, ss_message(), 0xFFFFE040u, 1);
+            SDL_UpdateTexture(toast_tex, NULL, text, TIMES_W * 4);
+        }
+    }
+    if (toast_left > 0 && toast_tex != NULL) {
+        render_at(renderer, toast_tex, 4, times_on ? 18 : 4, TIMES_W, TIMES_H);
+        toast_left--;
+    }
+}
 
 static void times_update(void) {
     static uint32_t text[TIMES_W * TIMES_H];
@@ -981,6 +1014,7 @@ static void show_over(SDL_Texture* t, SDL_Texture* over) {
     if (times_on && times_tex != NULL) {
         render_at(renderer, times_tex, 4, 4, TIMES_W, TIMES_H);
     }
+    toast_show();
 #ifdef CVS2_SDL3
     if (window_shot[0] != 0) {
         shot_window(&r);
@@ -1268,7 +1302,7 @@ int renderer_kind(void) {
 /* the renderer closed, with what it holds */
 static void close_renderer(void) {
 #ifdef CVS2_SDL3
-    SDL_Texture** own[] = { &times_tex, &screen, &gpu_screen, &print_tex, &border_tex, &layer };
+    SDL_Texture** own[] = { &times_tex, &toast_tex, &screen, &gpu_screen, &print_tex, &border_tex, &layer };
     size_t i;
     for (i = 0; i < sizeof own / sizeof own[0]; i++) {
         if (*own[i] != NULL) {
@@ -1506,6 +1540,18 @@ static int window_key(const SDL_Event* e) {
     }
     if (key_sym(e) == SDLK_F11 || (key_sym(e) == SDLK_RETURN && key_alt(e))) {
         fullscreen_set(fullscreen_kind() == FULL_OFF ? full_kind : FULL_OFF);
+        return 1;
+    }
+    if ((key_sym(e) == SDLK_F5 || key_sym(e) == SDLK_F6 || key_sym(e) == SDLK_F7 || key_sym(e) == SDLK_F8) &&
+        !netting()) {
+        /* the quick keys: F5 saves the slot, F8 loads it, F6 and F7 choose the one before and after */
+        if (key_sym(e) == SDLK_F5) {
+            ss_request_save(ss_current());
+        } else if (key_sym(e) == SDLK_F8) {
+            ss_request_load(ss_current());
+        } else {
+            ss_step(key_sym(e) == SDLK_F7 ? 1 : -1);
+        }
         return 1;
     }
     if (key_sym(e) == SDLK_F3) {
