@@ -1392,6 +1392,43 @@ int start_game(void) {
 #ifdef CVS2_NETPLAY
     net_settings(&host_unlock, &host_freeplay, NULL);
 #endif
+    /* cheats: cvs2.cfg's cheat_vitality_p1, cheat_vitality_p2, cheat_gauge_p1, cheat_gauge_p2 and cheat_time = on, again at
+       each start; none in a test run, and none in a netplay game, where one side's cheats would part the two */
+    /* the hitbox overlay: CVS2_HITBOXES (0 or 1), or cvs2.cfg's hitboxes = on (not in a test run); it only draws, so netplay keeps it */
+    if (getenv("CVS2_HITBOXES") != NULL) {
+        host_hitboxes = atoi(getenv("CVS2_HITBOXES")) != 0;
+    } else {
+        host_hitboxes = getenv("CVS2_FRAMES") == NULL && config_flag("hitboxes", "on", "off", 0);
+    }
+    /* the frame data readout: CVS2_FRAMEDATA (0 or 1), or cvs2.cfg's framedata = on (not in a test run); it only reads */
+    if (getenv("CVS2_FRAMEDATA") != NULL) {
+        host_framedata = atoi(getenv("CVS2_FRAMEDATA")) != 0;
+    } else {
+        host_framedata = getenv("CVS2_FRAMES") == NULL && config_flag("framedata", "on", "off", 0);
+    }
+    if (getenv("CVS2_INPUTS") != NULL) {
+        host_inputs = atoi(getenv("CVS2_INPUTS")) != 0;
+    } else {
+        host_inputs = getenv("CVS2_FRAMES") == NULL && config_flag("inputs", "on", "off", 0);
+    }
+    host_cheats = 0;
+    if (getenv("CVS2_FRAMES") == NULL) {
+        host_cheats = (config_flag("cheat_vitality_p1", "on", "off", 0) ? HOST_CHEAT_VITAL_P1 : 0) |
+                      (config_flag("cheat_vitality_p2", "on", "off", 0) ? HOST_CHEAT_VITAL_P2 : 0) |
+                      (config_flag("cheat_gauge_p1", "on", "off", 0) ? HOST_CHEAT_GAUGE_P1 : 0) |
+                      (config_flag("cheat_gauge_p2", "on", "off", 0) ? HOST_CHEAT_GAUGE_P2 : 0) |
+                      (config_flag("cheat_time", "on", "off", 0) ? HOST_CHEAT_TIME : 0);
+    }
+#ifdef CVS2_NETPLAY
+    if (net_on()) {
+        host_cheats = 0;
+    }
+#endif
+    if (host_cheats) {
+        host_log("cheats: vitality P1 %s, P2 %s, gauge P1 %s, P2 %s, time %s", host_cheats & HOST_CHEAT_VITAL_P1 ? "on" : "off",
+                 host_cheats & HOST_CHEAT_VITAL_P2 ? "on" : "off", host_cheats & HOST_CHEAT_GAUGE_P1 ? "on" : "off",
+                 host_cheats & HOST_CHEAT_GAUGE_P2 ? "on" : "off", host_cheats & HOST_CHEAT_TIME ? "on" : "off");
+    }
     /* the limiter: CVS2_SNDLIMIT, or cvs2.cfg's sound_limit = on or off (not in a test run), or the host's default */
     if (getenv("CVS2_SNDLIMIT") != NULL) {
         limit = atoi(getenv("CVS2_SNDLIMIT")) != 0;

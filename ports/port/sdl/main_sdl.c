@@ -30,6 +30,7 @@
 #include "menu_sdl.h"
 #include "front_art.h"
 #include "menu_font.h"
+#include "post_filter.h"
 #include "hunt.h"
 #include "naomi_state.h"
 #ifdef CVS2_NETPLAY
@@ -639,6 +640,133 @@ static void watch_vsync(void) {
 static int scaling = 1; /* 0 fit (4:3), 1 integer (the default: every texel of the game evenly sized), 2 stretch */
 static void set_scaling(void);
 
+/* the retro filters (post_filter.c), from cvs2.cfg: filter (off, sharp, 2xsai or xbr), scanlines, mask and curve (0 to 100
+   each); a name or number it doesn't know is off. The menu sets them in cvs2.cfg and has them read again here */
+#if defined(CVS2_SDL3) && SDL_VERSION_ATLEAST(3, 4, 0)
+/* pixel-art scaling keeps one-pixel scanlines and mask stripes crisp when the window isn't a whole multiple of the frame */
+#define FILTER_SMOOTH(scaler) ((void)(scaler), SDL_SCALEMODE_PIXELART)
+#else
+#define FILTER_SMOOTH(scaler) SDL_SCALEMODE_LINEAR
+#endif
+static PF_SETTINGS pf_now;
+static uint32_t* pf_out;        /* the filtered frame */
+static SDL_Texture* pf_tex;     /* shown in place of the frame's own */
+static const char* const filter_names[PF_SCALERS] = { "off", "sharp", "2xsai", "xbr" };
+
+static int pf_percent(const char* key) {
+    const char* v = config_get(key);
+    int n = v != NULL ? atoi(v) : 0;
+    return n < 0 ? 0 : n > 100 ? 100 : n;
+}
+
+void filter_load(void) {
+    const char* f = config_get("filter");
+    int i;
+    memset(&pf_now, 0, sizeof pf_now);
+    for (i = 0; i < PF_SCALERS && f != NULL; i++) {
+        if (strcmp(f, filter_names[i]) == 0) {
+            pf_now.scaler = i;
+        }
+    }
+    pf_now.scanlines = pf_percent("scanlines");
+    pf_now.size = config_get("scanline_size") != NULL ? atoi(config_get("scanline_size")) : 2;
+    pf_now.size = pf_now.size < 1 ? 1 : pf_now.size > 3 ? 3 : pf_now.size;
+    pf_now.mask = pf_percent("mask");
+    pf_now.curve = pf_percent("curve");
+    if (pf_active(&pf_now) || pf_now.scaler != PF_SCALER_OFF) {
+        host_log("filter: %s, scanlines %d%%, mask %d%%, curve %d%%", filter_names[pf_now.scaler], pf_now.scanlines, pf_now.mask,
+                 pf_now.curve);
+    }
+}
+
+const PF_SETTINGS* filter_get(void) {
+    return &pf_now;
+}
+
+/* the input display's glyphs: PNGs in glyphs/ beside the program (FGInputLogger's Street Fighter theme, see
+   dist/glyphs/CREDITS.txt): up, up-right, right, down-right, down, down-left, left and up-left for the stick, 1 to 3 for
+   the punches and 5 to 7 for the kicks. Each is made smaller to the size it is drawn at; one that is missing leaves the
+   input display to draw its own */
+#if defined(CVS2_SDL3) && SDL_VERSION_ATLEAST(3, 4, 0)
+static void glyph_load(int id, const char* name, int size) {
+    char file[160];
+    SDL_Surface *png, *argb;
+    uint32_t* out;
+    int x, y, sx, sy;
+    snprintf(file, sizeof file, "glyphs/%s.png", name);
+    png = SDL_LoadPNG(host_save_path(file));
+    if (png == NULL) {
+        host_log("glyphs: %s not loaded (%s)", host_save_path(file), SDL_GetError());
+        return;
+    }
+    argb = SDL_ConvertSurface(png, SDL_PIXELFORMAT_ARGB8888);
+    SDL_DestroySurface(png);
+    out = argb != NULL ? calloc((size_t)size * size, sizeof *out) : NULL;
+    if (out != NULL) {
+        const uint8_t* src = argb->pixels;
+        /* each output pixel the average of the block of the picture under it, weighted by its alpha */
+        for (y = 0; y < size; y++) {
+            for (x = 0; x < size; x++) {
+                int x0 = x * argb->w / size, x1 = (x + 1) * argb->w / size, y0 = y * argb->h / size, y1 = (y + 1) * argb->h / size;
+                unsigned long r = 0, g = 0, b = 0, a = 0, n = 0;
+                for (sy = y0; sy < y1 || sy == y0; sy++) {
+                    for (sx = x0; sx < x1 || sx == x0; sx++) {
+                        const uint32_t p = *(const uint32_t*)(src + (size_t)sy * argb->pitch + (size_t)sx * 4);
+                        unsigned pa = p >> 24;
+                        r += (p >> 16 & 255) * pa, g += (p >> 8 & 255) * pa, b += (p & 255) * pa, a += pa, n++;
+                    }
+                }
+                out[y * size + x] = a == 0 ? 0 : (uint32_t)(a / n) << 24 | (uint32_t)(r / a) << 16 | (uint32_t)(g / a) << 8 | (uint32_t)(b / a);
+            }
+        }
+        nl_print_icon_set(id, out, size, size);
+        free(out);
+    }
+    if (argb != NULL) {
+        SDL_DestroySurface(argb);
+    }
+}
+
+static void glyphs_load(void) {
+    static const char* const stick[8] = { "up", "up-right", "right", "down-right", "down", "down-left", "left", "up-left" };
+    static const char* const pad[6] = { "1", "2", "3", "5", "6", "7" };
+    int i;
+    for (i = 0; i < 8; i++) {
+        glyph_load(i, stick[i], 18);
+    }
+    for (i = 0; i < 6; i++) {
+        glyph_load(8 + i, pad[i], 14);
+    }
+}
+#else
+static void glyphs_load(void) {
+}
+#endif
+
+/* the frame through the filters: read from the renderer (the GPU's and OpenGL's are in their own memory), made 2 by 2 as
+   large, and shown as a texture of its own */
+static SDL_Texture* filter_frame(SDL_Texture* t) {
+    const size_t n = (size_t)PF_WIDTH * PF_SCALE * PF_HEIGHT * PF_SCALE;
+    if (pf_out == NULL) {
+        pf_out = malloc(n * sizeof *pf_out);
+    }
+    if (pf_tex == NULL && pf_out != NULL) {
+        pf_tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, PF_WIDTH * PF_SCALE,
+                                   PF_HEIGHT * PF_SCALE);
+        if (pf_tex != NULL) {
+            SDL_SetTextureBlendMode(pf_tex, SDL_BLENDMODE_NONE);
+        }
+    }
+    if (pf_out == NULL || pf_tex == NULL) {
+        return t;
+    }
+    read_frame();
+    pf_apply(&pf_now, frame, pf_out);
+    SDL_UpdateTexture(pf_tex, NULL, pf_out, PF_WIDTH * PF_SCALE * 4);
+    SDL_SetTextureScaleMode(pf_tex, FILTER_SMOOTH(pf_now.scaler));
+    return pf_tex;
+}
+
 #ifdef CVS2_SDL3
 static SDL_GPUTexture* gpu_wrapped;     /* gpu_screen's */
 static int gpu_wrapped_w, gpu_wrapped_h;
@@ -647,6 +775,16 @@ static int gpu_wrapped_w, gpu_wrapped_h;
    doesn't know is the default */
 static float view_res;
 static int view_aa = 1, view_sprites = RD_SPRITES_SHARP, view_hud = RD_HUD_ARCADE;
+/* the filters work on the game's own 640 by 480 frame, read back from the renderer: so while one is on the renderer draws
+   at that size, 1x with no aa, and not at the window's (a read of that and its average down is what was slow) */
+static float drawn_res(void) {
+    return pf_active(&pf_now) ? 1.0f : view_res;
+}
+
+static int drawn_aa(void) {
+    return pf_active(&pf_now) ? 1 : view_aa;
+}
+
 static const char* const sprite_names[] = { "arcade", "sharp", "pixel", "smooth" };
 static const char* const hud_names[] = { "sharp", "smooth", "arcade" };
 
@@ -687,7 +825,7 @@ static void view_size(int* w, int* h) {
 
 /* the OpenGL renderer's: resolution times the game's 640 by 480, or (auto) enough for h; no aa */
 static void gl_size(int h, int* fw, int* fh) {
-    float k = view_res > 0 ? view_res : h <= 0 ? 1 : (float)((h + RD_HEIGHT - 1) / RD_HEIGHT);
+    float k = drawn_res() > 0 ? drawn_res() : h <= 0 ? 1 : (float)((h + RD_HEIGHT - 1) / RD_HEIGHT);
     k = k < 1 ? 1 : k > RD_GPU_MAX_SCALE ? RD_GPU_MAX_SCALE : k;
     *fh = 3 * (int)(RD_HEIGHT * k / 3 + 0.5f), *fw = *fh / 3 * 4;
 }
@@ -699,7 +837,7 @@ void view_drawn(int* fw, int* fh) {
         gl_size(h, fw, fh);
         return;
     }
-    rd_gpu_view_size(view_res, view_aa, h, fw, fh);
+    rd_gpu_view_size(drawn_res(), drawn_aa(), h, fw, fh);
 }
 
 /* the frame drawn by OpenGL, shown nearest when at the picture's size and filtered when not */
@@ -724,7 +862,7 @@ static SDL_Texture* gpu_frame(void) {
         return gpu_screen;
     }
     view_size(&w, &h);
-    rd_gpu_view(view_res, view_aa, w, h, view_sprites);
+    rd_gpu_view(drawn_res(), drawn_aa(), w, h, view_sprites);
     rd_gpu_hud(view_hud);
     t = rd_gpu_end_frame(cmd);
     rd_gpu_submit(cmd);
@@ -1078,6 +1216,11 @@ void host_present(void) {
     screenshot();
     if (!gpu && !glr) {
         SDL_UpdateTexture(screen, NULL, frame, RD_WIDTH * 4);
+    }
+    if (pf_active(&pf_now)) {
+        t = filter_frame(t);
+    } else if (pf_sharp_only(&pf_now)) {
+        SDL_SetTextureScaleMode(t, FILTER_SMOOTH(PF_SCALER_SHARP));
     }
     if (getenv("CVS2_FRAMELOG")) {
         uint32_t h = 2166136261u;
@@ -2009,6 +2152,8 @@ int main(int argc, char** argv) {
     }
     rd_quality(config_get("render"));   /* CVS2_RDQUALITY overrides it */
     pace_init();
+    filter_load();
+    glyphs_load();
 #ifdef CVS2_SDL3
     view_settings();
 #endif
@@ -2135,6 +2280,7 @@ int main(int argc, char** argv) {
                 quit = 1;
                 continue;
             }
+            glyphs_load();      /* the restart cleared the input display's glyphs */
             gpu_restart(0);
             rd_quality(config_get("render"));   /* reset by the switch */
             SDL_SetWindowTitle(window, game_title());
@@ -2144,6 +2290,7 @@ int main(int argc, char** argv) {
 #ifdef CVS2_NETPLAY
         if (net_on()) {
             int shown;
+            host_cheats = 0;    /* never in a session, whenever it began: one side's cheats would part the two */
             diag_at(DIAG_NETPLAY);
             if (net_fixed) {
                 double s = net_step();
