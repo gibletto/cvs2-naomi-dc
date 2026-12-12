@@ -5,7 +5,7 @@ Neither method has been run on hardware or in an emulator yet. The source build 
 
 ## 0. The ports' F1 menu (PC and Linux)
 
-The CHEATS tab (next to SETTINGS) has five rows, each on or off and taking effect at once: INFINITE VITALITY P1 and P2,
+The CHEATS group on F1's SETTINGS tab has five rows, each on or off and taking effect at once: VITALITY P1 and P2,
 INFINITE GAUGE P1 and P2, and INFINITE TIME. They work on every version (arcade or Dreamcast), and the two players are
 independent. They're kept in `cvs2.cfg` as `cheat_vitality_p1`, `cheat_vitality_p2`, `cheat_gauge_p1`, `cheat_gauge_p2`
 and `cheat_time`, and are off in netplay (forced off on every frame of a session, and the menu refuses to change them
