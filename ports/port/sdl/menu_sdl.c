@@ -523,11 +523,11 @@ void menu_draw(uint32_t* frame, int w, int h) {
         frame[i] = 0xFF000000u | ((frame[i] >> 4) & 0x0F0F0Fu);     /* a sixteenth, so the menu reads over anything */
     }
     draw_text(0, 0, "CONTROLS", page == PAGE_CONTROLS ? WHITE : HEAD);
-    draw_text(11, 0, "SETTINGS", page == PAGE_SETTINGS ? WHITE : HEAD);
-    draw_text(22, 0, "CHEATS", page == PAGE_CHEATS ? WHITE : HEAD);
+    draw_text(10, 0, "SETTINGS", page == PAGE_SETTINGS ? WHITE : HEAD);
+    draw_text(20, 0, "CHEATS", page == PAGE_CHEATS ? WHITE : HEAD);
     draw_text(38, 0, "TAB/LB/RB", GREY);
 #ifdef CVS2_NETPLAY
-    draw_text(29, 0, "NETPLAY", page == PAGE_NETPLAY ? WHITE : HEAD);
+    draw_text(28, 0, "NETPLAY", page == PAGE_NETPLAY ? WHITE : HEAD);
     if (page == PAGE_NETPLAY) {
         netmenu_draw(frame, w, h, line_h, n);
         return;
