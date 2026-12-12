@@ -2549,10 +2549,31 @@ static const uint8_t* download(SDL_GPUTexture* t, int w, int h) {
 /* the last frame at the game's size, each pixel the average of those drawn whose centres are in it: slow, for
    screenshots */
 bool rd_gpu_read(uint32_t* argb) {
-    const uint8_t* p = download(frame_tex[0], frame_w, frame_h);
+    static uint8_t* copy;
+    static size_t copy_size;
+    const uint8_t* mapped = download(frame_tex[0], frame_w, frame_h);
+    const uint8_t* p = mapped;
     int x, y, i, j, c, n, pitch = frame_w * 4;
+    size_t size = (size_t)frame_w * frame_h * 4;
     if (p == NULL) {
         return false;
+    }
+    /* the mapped memory is slow to read a byte at a time (30 ms for a frame): copy it out in one go first */
+    if (copy_size < size) {
+        free(copy);
+        copy = malloc(size);
+        copy_size = copy != NULL ? size : 0;
+    }
+    if (copy != NULL) {
+        memcpy(copy, mapped, size);
+        p = copy;
+    }
+    if (frame_w == RD_WIDTH && frame_h == RD_HEIGHT) {     /* drawn at the game's size: no average */
+        for (i = 0; i < RD_WIDTH * RD_HEIGHT; i++) {
+            argb[i] = (uint32_t)p[4 * i + 3] << 24 | (uint32_t)p[4 * i] << 16 | (uint32_t)p[4 * i + 1] << 8 | p[4 * i + 2];
+        }
+        SDL_UnmapGPUTransferBuffer(dev, tb);
+        return true;
     }
     for (y = 0; y < RD_HEIGHT; y++) {
         int y0 = (int)ceilf(y * scale - 0.5f), y1 = (int)ceilf((y + 1) * scale - 0.5f);
