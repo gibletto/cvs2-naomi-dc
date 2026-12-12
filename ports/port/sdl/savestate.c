@@ -36,7 +36,7 @@ static char message[80] = "";
 static unsigned serial;             /* counts the messages, for a front end that shows each once */
 static int current;                 /* the slot the keys and the menu act on */
 
-#define MSG(...) (snprintf(message, sizeof message, __VA_ARGS__), serial++)
+#define MSG(...) (snprintf(message, sizeof message, __VA_ARGS__), serial++, host_log("savestate: %s", message))
 
 #ifdef CVS2_NETPLAY
 #include "net_play.h"
@@ -192,9 +192,8 @@ static const char* game_key(void) {
     if (p == NULL) {
         return "game";
     }
-    /* the data's place tells the programs of one build apart (the arcade's and the US disc's) */
-    snprintf(key, sizeof key, "%s-%x", p->team != NULL ? "dreamcast" : p->table != 0 ? "arcade" : "game",
-             (unsigned)(uintptr_t)p->span.data & 0xFFFFFF);
+    /* each version has its own: a state is only for the program that made it */
+    snprintf(key, sizeof key, "%s", p->team != NULL ? "dreamcast" : host_arcade.version == NAOMI_0008 ? "arcade-0008" : "arcade-0007a");
     return key;
 }
 
