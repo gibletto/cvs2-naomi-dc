@@ -42,7 +42,7 @@ game's own window, so it works with a controller in Steam's Game Mode.
 | start           | 1               | 2               |
 
 - 5: coin. 9: service.
-- F1: the menu, on three tabs. On a pad, hold the right shoulder and press Back. Tab, or a shoulder button on a pad,
+- F1: the menu, on three tabs. On a pad, hold the right shoulder and press Back, or click both sticks (L3 and R3). Tab, or a shoulder button on a pad,
   changes the tab. Shift+Tab goes back. Escape (B on a pad) closes the menu.
   - CONTROLS: press Enter on a control and then the key or button you want. Delete puts it back to its default.
     DEFAULT CONTROLS puts back all of one player's.
