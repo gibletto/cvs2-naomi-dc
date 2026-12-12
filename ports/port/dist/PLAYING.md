@@ -194,6 +194,42 @@ on. `earned` (the default, also `off`) keeps only what you've won. The log says 
 Your memory card still only keeps what you really won. A groove saved over 4000 points stays out of network games,
 as in the original.
 
+### Cheats (`cheat_vitality_p1`, `cheat_vitality_p2`, `cheat_gauge_p1`, `cheat_gauge_p2`, `cheat_time`)
+
+F1's SETTINGS tab (under CHEATS) works on every version, and takes effect at once. Each is `on` or `off` (the default) in `cvs2.cfg`,
+and the menu keeps your choice there.
+
+- `cheat_vitality_p1` and `cheat_vitality_p2`: that player's vitality stays full.
+- `cheat_gauge_p1` and `cheat_gauge_p2`: that player's power gauge stays full, in every groove.
+- `cheat_time`: the round's clock stays at its start.
+
+With vitality and time both on, a round never ends. Quit it from F1 or the game's own menu. They're off in netplay
+games, which stay in step on both sides, and in test runs.
+
+### Video filters (`filter`, `scanlines`, `mask`, `curve`)
+
+Retro filters work with all three renderers and are also set on F1's VIDEO tab.
+
+```
+filter    = off      # off, sharp, 2xsai or xbr
+scanlines = 0        # 0-100, how dark the scanlines are, in percent
+scanline_size = 2    # 1-3, game lines per bright and per dark scanline line (1 is every line, finest)
+mask      = 0        # 0-100, strength of the CRT phosphor mask
+curve     = 0        # 0-100, screen curvature
+```
+
+`sharp` is a sharp bilinear scale, `2xsai` is 2xSaI, and `xbr` is a simplified
+xBR-style corner blend (not xBRZ). Scanlines, the mask and curvature can be
+combined with any of them. The filters always work on the game's own 640x480 frame, so the lines and stripes follow
+the game's resolution, not the window's or the renderer's. While a filter is on, the picture is the 640x480
+game frame scaled 2x, so the GPU renderer's higher resolution is not used.
+
+### Hitboxes (`hitboxes`)
+
+`hitboxes = on` draws the hit data over the fight: green hurt boxes, blue push
+boxes and red attack boxes (shots included). It is also on F1's VIDEO tab, and
+`CVS2_HITBOXES=1` turns it on for one run.
+
 ### Language (`language`, the Dreamcast)
 
 The Dreamcast version can play in English with Derek Pascarella's English translation patch, release 1.2
