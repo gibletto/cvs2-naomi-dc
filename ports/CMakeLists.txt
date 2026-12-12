@@ -116,6 +116,9 @@ endforeach()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_compile_options(-fno-pie)
     add_link_options(-no-pie)
+    # a save state (savestate.c) put back in a later run holds the game's stack as it was: the stack protector's
+    # canary there is the earlier run's own, and the checks on the stack's functions would fail
+    add_compile_options(-fno-stack-protector)
 endif()
 # on x86 at Windows' address, its heap far below the RAM; on x86 and the MiSTer, 64-bit file offsets and inode
 # numbers (a stat on btrfs or a network share, or a disc image past 2 GB)

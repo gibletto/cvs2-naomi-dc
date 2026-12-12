@@ -6,6 +6,7 @@
  */
 
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -270,6 +271,43 @@ void nl_surface_snap_load(const void* snap) {
             param[i].surface = surfaces[i];
         }
     }
+}
+
+void nl_surface_snap_free(void* snap);
+
+/* a file's: each surface's size, then its bytes */
+int nl_surface_snap_write(const void* snap, FILE* f) {
+    const SURF_SNAP* s = snap;
+    int i;
+    for (i = 0; i < NL_MAX_TEX; i++) {
+        uint32_t n = s != NULL && s->copy[i] != NULL ? (uint32_t)s->bytes[i] : 0;
+        if (fwrite(&n, 4, 1, f) != 1 || (n != 0 && fwrite(s->copy[i], 1, n, f) != n)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+void* nl_surface_snap_read(FILE* f) {
+    SURF_SNAP* s = calloc(1, sizeof *s);
+    int i;
+    for (i = 0; s != NULL && i < NL_MAX_TEX; i++) {
+        uint32_t n;
+        if (fread(&n, 4, 1, f) != 1 || n > (64u << 20)) {
+            break;
+        }
+        if (n != 0) {
+            if ((s->copy[i] = malloc(n)) == NULL || fread(s->copy[i], 1, n, f) != n) {
+                break;
+            }
+            s->bytes[i] = n;
+        }
+    }
+    if (s != NULL && i < NL_MAX_TEX) {
+        nl_surface_snap_free(s);
+        return NULL;
+    }
+    return s;
 }
 
 void nl_surface_snap_free(void* snap) {

@@ -556,6 +556,10 @@ int board_waited(void) {
     return wait_low != NULL;
 }
 
+uintptr_t board_stack_top(void) {
+    return (uintptr_t)stack_top;
+}
+
 size_t board_stack_used(void) {
     return sizeof wait_jb + (size_t)(stack_top - wait_low);
 }
@@ -573,6 +577,22 @@ void board_stack_load(const void* from, size_t n) {
     wait_low = stack_top - n;
     memcpy(wait_low, (const char*)from + sizeof wait_jb, n);
     state_jump = 1;
+}
+
+/* a stack saved in another run: the words in it (and in the jump buffer) that point into that run's stack move to this
+   one's, for the stack is where malloc put it */
+void board_stack_rebase(void* data, size_t n, uintptr_t old_top) {
+    uintptr_t lo = old_top - GAME_STACK, delta = (uintptr_t)stack_top - old_top;
+    uint32_t* w = data;
+    size_t i;
+    if (delta == 0) {
+        return;
+    }
+    for (i = 0; i < n / 4; i++) {
+        if (w[i] > lo && w[i] <= old_top) {
+            w[i] += (uint32_t)delta;
+        }
+    }
 }
 
 const HOST_PROGRAM* board_program(void) {

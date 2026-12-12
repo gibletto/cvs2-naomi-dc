@@ -4,6 +4,7 @@
  * Textures are kept untwiddled, their palette bank chosen when drawn.
  */
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -1221,6 +1222,8 @@ size_t nl_tex_held(void) {
 void* nl_surface_snap(void);
 void nl_surface_snap_load(const void* snap);
 void nl_surface_snap_free(void* snap);
+int nl_surface_snap_write(const void* snap, FILE* f);
+void* nl_surface_snap_read(FILE* f);
 
 typedef struct {
     NL_TEX t;                   /* its fields as they were (the pointers are made again) */
@@ -1350,6 +1353,65 @@ void nl_snap_load(const NL_SNAP* s) {
     nl_tex_origins = was;
     nl_surface_snap_load(s->surfaces);
     rd_palette_serial++;
+}
+
+/* a file's: the textures that aren't none (each with its index, its record, and its texels if kept whole), then the
+   surfaces. The pointers in the records are the run's own and made again on load */
+int nl_snap_write(const NL_SNAP* s, FILE* f) {
+    uint32_t count = 0, i;
+    for (i = 0; i < NL_MAX_TEX; i++) {
+        count += s->tex[i].mode != 0;
+    }
+    if (fwrite(&count, 4, 1, f) != 1) {
+        return 0;
+    }
+    for (i = 0; i < NL_MAX_TEX; i++) {
+        SNAP_TEX e = s->tex[i];
+        if (e.mode == 0) {
+            continue;
+        }
+        e.block = NULL;
+        if (fwrite(&i, 4, 1, f) != 1 || fwrite(&e, sizeof e, 1, f) != 1 ||
+            (e.mode == 2 && fwrite(s->tex[i].block, 1, e.t.bytes, f) != e.t.bytes)) {
+            return 0;
+        }
+    }
+    return nl_surface_snap_write(s->surfaces, f);
+}
+
+NL_SNAP* nl_snap_read(FILE* f) {
+    NL_SNAP* s = host_try_calloc(1, sizeof *s);
+    uint32_t count, k;
+    if (s == NULL || fread(&count, 4, 1, f) != 1 || count > NL_MAX_TEX) {
+        goto bad;
+    }
+    for (k = 0; k < count; k++) {
+        uint32_t i;
+        SNAP_TEX* e;
+        if (fread(&i, 4, 1, f) != 1 || i >= NL_MAX_TEX) {
+            goto bad;
+        }
+        e = &s->tex[i];
+        if (fread(e, sizeof *e, 1, f) != 1) {
+            goto bad;
+        }
+        e->block = NULL;
+        if (e->mode == 2) {
+            if (e->t.bytes == 0 || e->t.bytes > (64u << 20) || (e->block = host_try_malloc(e->t.bytes)) == NULL ||
+                fread(e->block, 1, e->t.bytes, f) != e->t.bytes) {
+                goto bad;
+            }
+        } else if (e->mode != 1) {
+            goto bad;
+        }
+    }
+    if ((s->surfaces = nl_surface_snap_read(f)) == NULL) {
+        goto bad;
+    }
+    return s;
+bad:
+    nl_snap_free(s);
+    return NULL;
 }
 
 void nl_snap_free(NL_SNAP* s) {

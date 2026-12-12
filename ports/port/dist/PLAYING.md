@@ -56,8 +56,9 @@ game's own window, so it works with a controller in Steam's Game Mode.
   using player 1's controls. Pick EXIT to go back to the game.
 - F3: frame times.
 - F5: save a state into the chosen slot. F8: load it. F6 and F7: the slot before and after (the menu's STATES tab shows
-  them all). The states are kept in memory, so they're gone when the game closes, and the game's switch or restart clears
-  them. Not in netplay.
+  them all). Each state is a file in a `states` folder next to the game (about 10 MB), so it is still there the next time
+  you start the game and load it, from any point (the title screen is enough). A state belongs to the program that
+  saved it: after you update or rebuild the game, the old files no longer load. Not in netplay.
 - P or Pause: pause, and press again to carry on. P only works if no control uses it. Not in netplay.
 - F9: switch between the arcade and the Dreamcast.
 - F10: scaling (integer, fit, stretch).

@@ -634,6 +634,33 @@ int state_stops(void) {
     return (state_barrier & STATE_READ_ASYNC) != 0 || (state_barrier != 0 && !ram_all);
 }
 
+/* a state to and from a file: the bytes (the regions, then the stack) and where the stack was, which a later run
+   moves the stack's own pointers by */
+const void* state_bytes(const STATE* s, size_t* n, uintptr_t* stack_top) {
+    *n = fixed_bytes + s->stack;
+    *stack_top = board_stack_top();
+    return s->data;
+}
+
+size_t state_bytes_max(void) {
+    return fixed_bytes + stack_most;
+}
+
+STATE* state_import(const void* data, size_t n, unsigned frame, uintptr_t stack_top) {
+    STATE* s;
+    if (!inited || n <= fixed_bytes || n - fixed_bytes > stack_most || n - fixed_bytes < 5 * sizeof(void*)) {
+        return NULL;
+    }
+    if ((s = state_new()) == NULL) {
+        return NULL;
+    }
+    memcpy(s->data, data, n);
+    s->frame = frame;
+    s->stack = n - fixed_bytes;
+    board_stack_rebase(s->data + fixed_bytes, s->stack, stack_top);
+    return s;
+}
+
 size_t state_size(const STATE* s) {
     return fixed_bytes + s->stack;
 }

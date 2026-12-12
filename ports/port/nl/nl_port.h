@@ -5,6 +5,7 @@
 #ifndef NL_PORT_H
 #define NL_PORT_H
 
+#include <stdio.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -51,6 +52,9 @@ typedef struct NL_SNAP NL_SNAP;
 NL_SNAP* nl_snap_save(void);
 void nl_snap_load(const NL_SNAP* s);
 void nl_snap_free(NL_SNAP* s);
+/* to and from a file, for a state a later run loads (the records' pointers are made again) */
+int nl_snap_write(const NL_SNAP* s, FILE* f);
+NL_SNAP* nl_snap_read(FILE* f);
 void nl_snap_counts(const NL_SNAP* s, int* refs, int* copies, size_t* copy_bytes);
 extern int nl_tex_origins;      /* set: each load records its source's hash, which a save state needs */
 void nl_tex_free(NL_TEX* t);        /* the game's free: its texels given back when the renderer is past them */
