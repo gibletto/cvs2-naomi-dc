@@ -2144,6 +2144,7 @@ int main(int argc, char** argv) {
 #ifdef CVS2_NETPLAY
         if (net_on()) {
             int shown;
+            host_cheats = 0;    /* never in a session, whenever it began: one side's cheats would part the two */
             diag_at(DIAG_NETPLAY);
             if (net_fixed) {
                 double s = net_step();

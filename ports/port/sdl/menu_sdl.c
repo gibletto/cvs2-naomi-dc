@@ -19,6 +19,7 @@
 #include "snd.h"
 #ifdef CVS2_NETPLAY
 #include "netmenu_sdl.h"
+#include "net_play.h"
 #endif
 
 enum { SCALE = 2, CW = 6 * SCALE, CH = 16, LEFT = 32, TOP = 16 };     /* 29 lines, more a line closer */
@@ -245,6 +246,12 @@ static void change_unlock(void) {
 /* the cheats (s_play.c's cheat_apply), at once, both sides, each kept in cvs2.cfg: cheat_vitality, cheat_gauge and
    cheat_time */
 static void change_cheat(int bit, const char* key) {
+#ifdef CVS2_NETPLAY
+    if (net_on()) {
+        host_cheats = 0;    /* none in a netplay session */
+        return;
+    }
+#endif
     host_cheats ^= bit;
     config_set(key, host_cheats & bit ? "on" : "off");
 }

@@ -1401,7 +1401,7 @@ int start_game(void) {
                       (config_flag("cheat_time", "on", "off", 0) ? HOST_CHEAT_TIME : 0);
     }
 #ifdef CVS2_NETPLAY
-    if (net_play()) {
+    if (net_on()) {
         host_cheats = 0;
     }
 #endif
