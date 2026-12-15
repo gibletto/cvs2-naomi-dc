@@ -17,6 +17,11 @@ export SHC_LIB = $(SHC)
 COPTS = -cpu=sh4 -endian=little -fpu=single -round=nearest -macsave=0 -pic=0 -optimize=1 -size \
 	-string=const -extra=a=400 -define=_STRICT_UNION_,__DEV_TYPE_DC__
 AFLAGS = -cpu=sh4 -endian=little
+# make CHEATS=1: infinite vitality and gauge for both sides and an endless clock (src/s_play.c, cheat_apply).
+# The result no longer matches the shipped program byte for byte.
+ifdef CHEATS
+COPTS := $(COPTS),CVS2_CHEATS
+endif
 
 # the link order is cvs2.sub's and cvs2test.sub's
 SRCS = $(wildcard src/*.c src/*.src)

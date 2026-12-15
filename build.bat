@@ -49,6 +49,8 @@ if defined US (
 	set WHOSE=US disc's
 )
 if defined US set COPTS=%COPTS%,TARGET_US
+rem set CHEATS=1 first: infinite vitality and gauge, endless clock (src\s_play.c); no longer matches the shipped bytes
+if defined CHEATS set COPTS=%COPTS%,CVS2_CHEATS
 set SUBS=%MAIN%.sub cvs2test.sub
 for %%d in (%OBJ% %TOBJ% %COBJ% %OUT% build\tmp) do if not exist %%d mkdir %%d
 
@@ -154,6 +156,7 @@ rem start-up's, which has its own options) with theirs.
 set SHC_LIB=%SHC%
 set SHC_TMP=build\tmp
 set COPTS=-cpu=sh4 -endian=little -fpu=single -round=nearest -macsave=0 -pic=0 -optimize=1 -size -string=const -extra=a=400 -define=_STRICT_UNION_,__DEV_TYPE_DC__,TARGET_DC
+if defined CHEATS set COPTS=%COPTS%,CVS2_CHEATS
 set AOPTS=-cpu=sh4 -endian=little
 set SUBS=cvs2dc.sub
 set SHA1=9ffd21399fdf3dfcdacaddfc1bb6e0dc9cfc28a8
