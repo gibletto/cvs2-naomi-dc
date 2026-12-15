@@ -1427,6 +1427,12 @@ int start_game(void) {
         host_unlock = getenv("CVS2_FRAMES") == NULL && config_flag("unlock", "all", "earned", 0);
     }
     host_log("unlock: %s", host_unlock ? "all" : "earned");
+    /* the input history: CVS2_INPUTS (0 or 1), or cvs2.cfg's inputs = on (not in a test run); it only reads */
+    if (getenv("CVS2_INPUTS") != NULL) {
+        host_inputs = atoi(getenv("CVS2_INPUTS")) != 0;
+    } else {
+        host_inputs = getenv("CVS2_FRAMES") == NULL && config_flag("inputs", "on", "off", 0);
+    }
     if (getenv("CVS2_FREEPLAY") != NULL) {
         host_freeplay = atoi(getenv("CVS2_FREEPLAY")) != 0;
     } else {

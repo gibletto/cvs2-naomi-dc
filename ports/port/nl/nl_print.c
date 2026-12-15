@@ -6,6 +6,7 @@
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "naomi_host.h"
@@ -61,6 +62,7 @@ static PRINT_CHAR chars[MAX_CHARS];
 static int nchars;
 static int col, row, left;      /* the cursor, in cells, and the column a new line starts at */
 static int indent;
+static int nicons;                  /* the frame's pictures, below */
 static int font_w = 8, font_h = 8;
 static uint32_t color = 0xFFFFFFFFu;
 
@@ -145,7 +147,7 @@ static void draw_char(uint32_t* frame, int pitch, const PRINT_CHAR* p) {
 
 /* the frame's text so far */
 int nl_print_chars(void) {
-    return nchars;
+    return nchars + nicons;
 }
 
 /* the frame's text a character at a time, for a front end that draws it with its own font; then gone */
@@ -155,6 +157,69 @@ void nl_print_each(void (*fn)(int x, int y, int w, int h, char c, uint32_t color
         fn(chars[i].x, chars[i].y, chars[i].w, chars[i].h, chars[i].c, chars[i].color);
     }
     nchars = 0;
+    nicons = 0;
+}
+
+/* ---- pictures over the frame (the input display's glyphs): the front end hands over each already at its size; the game
+   asks for one centred at a point, and is told when there is none to draw itself ---- */
+#define MAX_ICON_IMAGES 32
+#define MAX_ICONS 256
+static struct {
+    uint32_t* px;
+    int w, h;
+} icon_img[MAX_ICON_IMAGES];
+static struct {
+    int16_t x, y;
+    uint8_t id;
+} icon_at[MAX_ICONS];
+
+void nl_print_icon_set(int id, const uint32_t* argb, int w, int h) {
+    if (id < 0 || id >= MAX_ICON_IMAGES || w <= 0 || h <= 0) {
+        return;
+    }
+    free(icon_img[id].px);
+    icon_img[id].px = malloc((size_t)w * h * sizeof(uint32_t));
+    if (icon_img[id].px != NULL) {
+        memcpy(icon_img[id].px, argb, (size_t)w * h * sizeof(uint32_t));
+        icon_img[id].w = w, icon_img[id].h = h;
+    }
+}
+
+int host_icon_has(int id) {
+    return id >= 0 && id < MAX_ICON_IMAGES && icon_img[id].px != NULL;
+}
+
+void host_icon_draw(int id, int cx, int cy) {
+    if (host_icon_has(id) && nicons < MAX_ICONS) {
+        icon_at[nicons].x = (int16_t)cx, icon_at[nicons].y = (int16_t)cy, icon_at[nicons].id = (uint8_t)id;
+        nicons++;
+    }
+}
+
+static void draw_icon(uint32_t* frame, int pitch, int id, int cx, int cy) {
+    int x, y, w = icon_img[id].w, h = icon_img[id].h;
+    for (y = 0; y < h; y++) {
+        int py = cy - h / 2 + y;
+        if (py < 0 || py >= RD_HEIGHT) {
+            continue;
+        }
+        for (x = 0; x < w; x++) {
+            int px = cx - w / 2 + x;
+            uint32_t s = icon_img[id].px[y * w + x], a = s >> 24, *d;
+            if (px < 0 || px >= RD_WIDTH || a == 0) {
+                continue;
+            }
+            d = &frame[py * pitch + px];
+            if (a == 255 || *d >> 24 == 0) {
+                *d = s;
+            } else {
+                uint32_t r = ((s >> 16 & 255) * a + (*d >> 16 & 255) * (255 - a)) / 255;
+                uint32_t g = ((s >> 8 & 255) * a + (*d >> 8 & 255) * (255 - a)) / 255;
+                uint32_t b = ((s & 255) * a + (*d & 255) * (255 - a)) / 255;
+                *d = 0xFF000000u | r << 16 | g << 8 | b;
+            }
+        }
+    }
 }
 
 /* the frame's text over its picture, then gone */
@@ -163,5 +228,9 @@ void nl_print_draw(uint32_t* frame, int pitch) {
     for (i = 0; i < nchars; i++) {
         draw_char(frame, pitch, &chars[i]);
     }
+    for (i = 0; i < nicons; i++) {
+        draw_icon(frame, pitch, icon_at[i].id, icon_at[i].x, icon_at[i].y);
+    }
     nchars = 0;
+    nicons = 0;
 }

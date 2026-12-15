@@ -194,6 +194,18 @@ on. `earned` (the default, also `off`) keeps only what you've won. The log says 
 Your memory card still only keeps what you really won. A groove saved over 4000 points stays out of network games,
 as in the original.
 
+### Input history (`inputs`)
+
+An overlay on F1's SETTINGS tab. It only reads the fight, and `CVS2_INPUTS=1` turns it on for one run.
+
+```
+inputs    = off      # on: each side's stick and buttons for every game frame, newest at the top, down each side
+```
+
+The stick is drawn as an arrow (white, edged in black) and the buttons as badges: round for a punch, a diamond
+for a kick, blue light, yellow medium and red heavy (the glyphs of FGInputLogger's Street Fighter theme, in the `glyphs`
+folder beside the program; the game draws plain ones where they are missing). A frame with no input is a blank line.
+
 ### Language (`language`, the Dreamcast)
 
 The Dreamcast version can play in English with Derek Pascarella's English translation patch, release 1.2

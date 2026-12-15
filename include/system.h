@@ -22,6 +22,7 @@
 #define RAM_ADRS( adrs )	( adrs )
 #endif
 #ifdef HOST_PORT
+extern int host_inputs ;	/* the host's input history (disp.c's inputs_move): 1 shows each side's last frames' stick and buttons */
 extern int host_unlock ;	/* the host's unlock = all: every character in each game, and on the Dreamcast the hidden stages and the options' secrets too */
 extern int host_english ;	/* the host's language = en: the Dreamcast's English patch */
 #endif

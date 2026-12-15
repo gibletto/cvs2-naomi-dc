@@ -1,0 +1,4 @@
+The input display's glyphs (SHOW INPUTS on F1's VIDEO tab): the stick's arrows (up, up-right, right, down-right, down,
+down-left, left, up-left) and the buttons (1 to 3 the punches, 5 to 7 the kicks) are the Street Fighter theme of
+FGInputLogger, https://github.com/Delta3-Studio/FGInputLogger (by Lucas Teles; the repository states no license). They
+are used here as they are, and the game draws its own where a file is missing.

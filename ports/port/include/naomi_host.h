@@ -181,6 +181,7 @@ extern long long host_shared_clock;  /* netplay: the host's clock, from which bo
 extern uint32_t host_frame_us;      /* netplay: each frame's length for the game's timers, at the rate both agreed
                                        (0: the sound's, which a front may measure from its display) */
 extern int host_saves_off;          /* netplay: no save read or written; both sides start from the game's defaults */
+extern int host_inputs;             /* 1: each side's last frames' stick and buttons scrolled beside the fight (src/disp.c); sets nothing in the game */
 extern int host_unlock;             /* unlock = all */
 extern int host_freeplay;           /* freeplay = on */
 void host_set_freeplay(int on);     /* and switched while the game runs */
@@ -316,6 +317,9 @@ extern uint32_t host_tex_serials;
 
 /* the front end (main_sdl.c, main_3ds.c) */
 void host_present(void);
+void nl_print_icon_set(int id, const uint32_t* argb, int w, int h);   /* a picture the game may draw over the frame by id (nl_print.c) */
+int host_icon_has(int id);                 /* 1 when there is one */
+void host_icon_draw(int id, int cx, int cy);   /* drawn over this frame, centred at the point */
 void nl_print_draw(uint32_t* frame, int pitch);   /* the frame's debug text (nl_print.c) */
 int nl_print_chars(void);                  /* its characters, before it is drawn */
 void nl_print_each(void (*fn)(int x, int y, int w, int h, char c, uint32_t color));  /* or each character of it */
