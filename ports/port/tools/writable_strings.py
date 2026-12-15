@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 LABEL = re.compile(r"^(\.LC|LC|\$LC)\d+:\s*$")
-STRING = re.compile(r"^\s*\.(ascii|string|asciz)\s")
+STRING = re.compile(r"^\s*\.(ascii|string|asciz|base64)\s")
 
 
 def rewrite(text, module, pre):
