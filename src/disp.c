@@ -35,6 +35,119 @@ static void prio_disp( void ) ;
 static void name_disp( void ) ;
 
 
+#ifdef HOST_PORT
+/*==============================================================*/
+/*			The boxes the hit checks use, drawn over the fight		*/
+/*			(F1's SHOW HITBOXES): the body boxes (head, body and	*/
+/*			foot) green, the push box blue, an attack's box red,	*/
+/*			each from the same box tables as hit.c and placed with	*/
+/*			the same projection as the sprites (spr_pos_get).		*/
+/*			Nothing in the game reads or changes by it.			*/
+/*==============================================================*/
+#define HITBOX_MAX 64
+#define HITBOX_HURT_FILL	0x5030e060
+#define HITBOX_HURT_LINE	0xff60ff90
+#define HITBOX_PUSH_FILL	0x403060ff
+#define HITBOX_PUSH_LINE	0xff70a0ff
+#define HITBOX_ATCK_FILL	0x60ff2020
+#define HITBOX_ATCK_LINE	0xffff5050
+
+typedef struct {
+	Float	x0, y0, x1, y1 ;
+	Uint32	fill, line ;
+} HITBOX_QUAD ;
+
+static HITBOX_QUAD hitbox_quad_tbl[HITBOX_MAX] ;
+static int hitbox_quad_num ;
+
+/* box b of w's, in screen pixels, kept to draw */
+static void hitbox_add( PLAYER_WORK *w, HIT_BOX *b, Uint32 fill, Uint32 line )
+{
+	Float ax, ay, bx, by, z ;
+	Sint16 cx, cy ;
+	HITBOX_QUAD *q ;
+
+	if( hitbox_quad_num >= HITBOX_MAX ) return ;
+	cx = w->xyz.x.w.h + ( w->chr_dir ? -b->atari_dx : b->atari_dx ) ;
+	cy = w->xyz.y.w.h + b->atari_dy ;
+#ifdef TARGET_DC
+	nlScreenPoint( ( cx - b->atari_lx ) * 1.625f + CS_Adjust_X, ( cy - b->atari_ly ) * 2.0f + CS_Adjust_Y, -1.0f, &ax, &ay, &z ) ;
+	nlScreenPoint( ( cx + b->atari_lx ) * 1.625f + CS_Adjust_X, ( cy + b->atari_ly ) * 2.0f + CS_Adjust_Y, -1.0f, &bx, &by, &z ) ;
+#else
+	nlScreenPoint( ( cx - b->atari_lx ) * 1.625f, ( cy - b->atari_ly ) * 2.0f, -1.0f, &ax, &ay, &z ) ;
+	nlScreenPoint( ( cx + b->atari_lx ) * 1.625f, ( cy + b->atari_ly ) * 2.0f, -1.0f, &bx, &by, &z ) ;
+#endif
+	q = &hitbox_quad_tbl[hitbox_quad_num ++] ;
+	q->x0 = ax < bx ? ax : bx ;
+	q->x1 = ax < bx ? bx : ax ;
+	q->y0 = ay < by ? ay : by ;
+	q->y1 = ay < by ? by : ay ;
+	q->fill = fill ;
+	q->line = line ;
+}
+
+/* a work's boxes: its body and push boxes (a fighter's) and its attack's, if it can hit now */
+static void hitbox_work( PLAYER_WORK *w, int body )
+{
+	FRAME_BOX *pat = w->pat_tbl_ptr ;
+
+	if( !w->be_flag ) return ;
+	if( body && pat ){
+		if( pat->head && w->head_tbl_ptr ) hitbox_add( w, &w->head_tbl_ptr[pat->head], HITBOX_HURT_FILL, HITBOX_HURT_LINE ) ;
+		if( pat->body && w->body_tbl_ptr ) hitbox_add( w, &w->body_tbl_ptr[pat->body], HITBOX_HURT_FILL, HITBOX_HURT_LINE ) ;
+		if( pat->foot && w->foot_tbl_ptr ) hitbox_add( w, &w->foot_tbl_ptr[pat->foot], HITBOX_HURT_FILL, HITBOX_HURT_LINE ) ;
+		if( pat->oshi && w->oshi_tbl_ptr ) hitbox_add( w, &w->oshi_tbl_ptr[pat->oshi], HITBOX_PUSH_FILL, HITBOX_PUSH_LINE ) ;
+	}
+	if( w->code_ptr && w->code_ptr->atck_no != 0 && w->atck_tbl_ptr && w->be_flag == 1 && w->no_hit_flag == 0 ){
+		hitbox_add( w, &w->atck_tbl_ptr[w->code_ptr->atck_no].box, HITBOX_ATCK_FILL, HITBOX_ATCK_LINE ) ;
+	}
+}
+
+/* a filled quad from (x0, y0) to (x1, y1), in colour col */
+static void hitbox_fill( Float x0, Float y0, Float x1, Float y1, Uint32 col )
+{
+	NLVERTEX00 v[4] ;
+	int i ;
+
+	v[0].x = x0 ; v[0].y = y0 ;
+	v[1].x = x0 ; v[1].y = y1 ;
+	v[2].x = x1 ; v[2].y = y0 ;
+	v[3].x = x1 ; v[3].y = y1 ;
+	for( i = 0 ; i < 4 ; i ++ ){
+		v[i].z = 0.1f ;
+		v[i].col = col ;
+	}
+	nlDispStripTrnsl( 4, v ) ;
+}
+
+static void hitbox_disp( void )
+{
+	PLAYER_WORK *w ;
+	HITBOX_QUAD *q ;
+	int i ;
+
+	hitbox_quad_num = 0 ;
+	cam_matrix_set( 0 ) ;
+	nlMakeModelViewProjectMatrix( 640.0f, 480.0f ) ;
+	for( i = 0 ; i < 2 ; i ++ ) hitbox_work( &player_work[i], 1 ) ;
+	for( w = Hitck_chain_top[0] ; w ; w = w->work_next ) hitbox_work( w, 0 ) ;
+	if( !hitbox_quad_num ) return ;
+	disp_mode_set() ;
+	scr_2d_matrix_set() ;
+	nlDispStripCoordMode( 0 ) ;
+	nlSetCommonTextureOffset( 0 ) ;
+	for( i = 0 ; i < hitbox_quad_num ; i ++ ){
+		q = &hitbox_quad_tbl[i] ;
+		hitbox_fill( q->x0, q->y0, q->x1, q->y1, q->fill ) ;
+		hitbox_fill( q->x0, q->y0, q->x1, q->y0 + 2.0f, q->line ) ;		/* top */
+		hitbox_fill( q->x0, q->y1 - 2.0f, q->x1, q->y1, q->line ) ;		/* bottom */
+		hitbox_fill( q->x0, q->y0, q->x0 + 2.0f, q->y1, q->line ) ;		/* left */
+		hitbox_fill( q->x1 - 2.0f, q->y0, q->x1, q->y1, q->line ) ;		/* right */
+	}
+}
+
+#endif
+
 /****************************************************************/
 /*			The fight's frame drawn								*/
 /****************************************************************/
@@ -49,6 +162,9 @@ void game_disp( void )
 	prio_disp() ;
 	obj_dummy( 1 ) ;
 	game_front_disp() ;
+#ifdef HOST_PORT
+	if( host_hitboxes ) hitbox_disp() ;
+#endif
 	char_cache_move( &char_data[0] ) ;
 	char_cache_move( &char_data[1] ) ;
 }

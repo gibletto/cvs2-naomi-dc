@@ -22,6 +22,7 @@
 #define RAM_ADRS( adrs )	( adrs )
 #endif
 #ifdef HOST_PORT
+extern int host_hitboxes ;	/* the host's hitbox overlay (disp.c's hitbox_disp): 1 draws the boxes the hit checks use */
 extern int host_unlock ;	/* the host's unlock = all: every character in each game, and on the Dreamcast the hidden stages and the options' secrets too */
 extern int host_english ;	/* the host's language = en: the Dreamcast's English patch */
 #endif

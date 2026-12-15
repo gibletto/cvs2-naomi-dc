@@ -53,7 +53,7 @@ enum {
     PAGES
 };
 enum {
-    ROW_DEFAULTS = ACTIONS, ROW_RENDERER, ROW_PICTURE, ROW_SPRITES, ROW_HUD, ROW_SCALE, ROW_FULL, ROW_SOUND, ROW_OUTPUT,
+    ROW_DEFAULTS = ACTIONS, ROW_RENDERER, ROW_PICTURE, ROW_SPRITES, ROW_HUD, ROW_SCALE, ROW_FULL, ROW_HITBOXES, ROW_SOUND, ROW_OUTPUT,
     ROW_MODE, ROW_VOLUME, ROW_FREEPLAY, ROW_UNLOCK,
 #ifdef CVS2_ARCADE
     ROW_REGION,
@@ -243,6 +243,11 @@ static void change_freeplay(void) {
     config_set("freeplay", host_freeplay ? "on" : "off");
 }
 
+static void change_hitboxes(void) {
+    host_hitboxes = !host_hitboxes;
+    config_set("hitboxes", host_hitboxes ? "on" : "off");
+}
+
 static void change_unlock(void) {
     host_unlock = !host_unlock;
     config_set("unlock", host_unlock ? "all" : "off");
@@ -421,6 +426,8 @@ static const char* setting(int a, char* buf, size_t size) {
         snprintf(buf, size, "%s", kinds[fullscreen_kind()]);
     } else if (a == ROW_FREEPLAY) {
         snprintf(buf, size, "%s", host_freeplay ? "ON" : "OFF");
+    } else if (a == ROW_HITBOXES) {
+        snprintf(buf, size, "%s", host_hitboxes ? "ON" : "OFF");
     } else if (a == ROW_UNLOCK) {
         snprintf(buf, size, "%s", host_unlock ? "ON" : "OFF");
     } else if (a == ROW_SOUND) {
@@ -515,6 +522,7 @@ static const char* row_name(int a) {
     case ROW_HUD: return "HUD";
     case ROW_SCALE: return "SCALE";
     case ROW_FULL: return "FULL SCREEN";
+    case ROW_HITBOXES: return "SHOW HITBOXES";
     case ROW_SOUND: return "LIMIT";
     case ROW_OUTPUT: return "OUTPUT";
     case ROW_MODE: return "MODE";
@@ -685,6 +693,8 @@ static void act(int up, int down, int left, int right, int enter, int reset, int
         } else if (reset && row < ACTIONS) {
             input_defaults(player, row);
         }
+    } else if ((left || right || enter) && row == ROW_HITBOXES) {
+        change_hitboxes();
     } else if ((left || right || enter) && row == ROW_UNLOCK) {
         change_unlock();
     } else if (enter && row == ROW_TEST) {

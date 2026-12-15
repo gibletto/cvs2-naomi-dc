@@ -194,6 +194,12 @@ on. `earned` (the default, also `off`) keeps only what you've won. The log says 
 Your memory card still only keeps what you really won. A groove saved over 4000 points stays out of network games,
 as in the original.
 
+### Hitboxes (`hitboxes`)
+
+`hitboxes = on` draws the hit data over the fight: green hurt boxes, blue push
+boxes and red attack boxes (shots included). It is also on F1's SETTINGS tab, and
+`CVS2_HITBOXES=1` turns it on for one run.
+
 ### Language (`language`, the Dreamcast)
 
 The Dreamcast version can play in English with Derek Pascarella's English translation patch, release 1.2

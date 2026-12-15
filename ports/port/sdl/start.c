@@ -1427,6 +1427,12 @@ int start_game(void) {
         host_unlock = getenv("CVS2_FRAMES") == NULL && config_flag("unlock", "all", "earned", 0);
     }
     host_log("unlock: %s", host_unlock ? "all" : "earned");
+    /* the hitbox overlay: CVS2_HITBOXES (0 or 1), or cvs2.cfg's hitboxes = on (not in a test run); it only draws, so netplay keeps it */
+    if (getenv("CVS2_HITBOXES") != NULL) {
+        host_hitboxes = atoi(getenv("CVS2_HITBOXES")) != 0;
+    } else {
+        host_hitboxes = getenv("CVS2_FRAMES") == NULL && config_flag("hitboxes", "on", "off", 0);
+    }
     if (getenv("CVS2_FREEPLAY") != NULL) {
         host_freeplay = atoi(getenv("CVS2_FREEPLAY")) != 0;
     } else {
