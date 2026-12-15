@@ -181,6 +181,7 @@ extern long long host_shared_clock;  /* netplay: the host's clock, from which bo
 extern uint32_t host_frame_us;      /* netplay: each frame's length for the game's timers, at the rate both agreed
                                        (0: the sound's, which a front may measure from its display) */
 extern int host_saves_off;          /* netplay: no save read or written; both sides start from the game's defaults */
+extern int host_framedata;          /* 1: each fighter's last move's startup, active and recovery frames and its advantage shown over the fight (src/disp.c); sets nothing in the game */
 extern int host_unlock;             /* unlock = all */
 extern int host_freeplay;           /* freeplay = on */
 void host_set_freeplay(int on);     /* and switched while the game runs */

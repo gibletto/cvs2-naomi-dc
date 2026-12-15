@@ -194,6 +194,19 @@ on. `earned` (the default, also `off`) keeps only what you've won. The log says 
 Your memory card still only keeps what you really won. A groove saved over 4000 points stays out of network games,
 as in the original.
 
+### Frame data (`framedata`)
+
+An overlay on F1's SETTINGS tab. It only reads the fight, and `CVS2_FRAMEDATA=1` turns it on for one run.
+
+```
+framedata = off      # on: a frame bar above the gauges, and each side's last move's startup, active and recovery
+```
+
+The frame bar has a row for each side, one cell for each game frame (hit stops and supers' stops are not counted):
+green startup, red active, blue recovery, yellow hit stun, orange block stun, grey-blue in the air, and a white
+line on the top of a cell while it can't be hit. The numbers above it are the last move's startup (the frame its attack
+first shows), active and recovery frames and, after it met, its advantage on hit or block (plus is the attacker's).
+
 ### Language (`language`, the Dreamcast)
 
 The Dreamcast version can play in English with Derek Pascarella's English translation patch, release 1.2
