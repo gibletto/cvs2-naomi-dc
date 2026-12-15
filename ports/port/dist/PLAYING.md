@@ -42,13 +42,14 @@ game's own window, so it works with a controller in Steam's Game Mode.
 | start           | 1               | 2               |
 
 - 5: coin. 9: service.
-- F1: the menu, on three tabs. On a pad, hold the right shoulder and press Back, or click both sticks (L3 and R3).
+- F1: the menu, on four tabs. On a pad, hold the right shoulder and press Back, or click both sticks (L3 and R3).
   Tab, or a shoulder button on a pad, changes the tab. Shift+Tab goes back. Escape (B on a pad) closes the menu.
   - CONTROLS: press Enter on a control and then the key or button you want. Delete puts it back to its default.
     DEFAULT CONTROLS puts back all of one player's.
-  - SETTINGS: the picture, the sound, free play, UNLOCK ALL, REGION, the test menu and a restart. A setting marked `*` takes
+  - SETTINGS: the sound, free play, UNLOCK ALL, REGION, the test menu and a restart. A setting marked `*` takes
     effect from the next start. Change one and it shows (NEW), and RESTART THE GAME becomes RESTART TO TAKE THE
     CHANGES.
+  - VIDEO: the renderer, the picture, the scaling and the retro filters (see [Video filters](#video-filters-filter-scanlines-mask-curve)).
   - NETPLAY: host or join a game, and its mode and input delay (see [Netplay](#netplay)).
 - F2: the arcade's test button. It opens the arcade's own test menu (its settings, book-keeping and board tests),
   using player 1's controls. Pick EXIT to go back to the game.
@@ -193,6 +194,24 @@ on. `earned` (the default, also `off`) keeps only what you've won. The log says 
 
 Your memory card still only keeps what you really won. A groove saved over 4000 points stays out of network games,
 as in the original.
+
+### Video filters (`filter`, `scanlines`, `mask`, `curve`)
+
+Retro filters work with all three renderers and are also set on F1's VIDEO tab.
+
+```
+filter    = off      # off, sharp, 2xsai or xbr
+scanlines = 0        # 0-100, how dark the scanlines are, in percent
+scanline_size = 2    # 1-3, game lines per bright and per dark scanline line (1 is every line, finest)
+mask      = 0        # 0-100, strength of the CRT phosphor mask
+curve     = 0        # 0-100, screen curvature
+```
+
+`sharp` is a sharp bilinear scale, `2xsai` is 2xSaI, and `xbr` is a simplified
+xBR-style corner blend (not xBRZ). Scanlines, the mask and curvature can be
+combined with any of them. The filters always work on the game's own 640x480 frame, so the lines and stripes follow
+the game's resolution, not the window's or the renderer's. While a filter is on, the picture is the 640x480
+game frame scaled 2x, so the GPU renderer's higher resolution is not used.
 
 ### Language (`language`, the Dreamcast)
 
