@@ -2230,6 +2230,9 @@ int main(int argc, char** argv) {
                 continue;
             }
             gpu_restart(0);
+            if (frame_rate > 0 && config_rate() != frame_rate) {
+                pacing_changed();   /* the other version's own rate */
+            }
             rd_quality(config_get("render"));   /* reset by the switch */
             SDL_SetWindowTitle(window, game_title());
             rd_begin_frame();

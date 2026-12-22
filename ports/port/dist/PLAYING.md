@@ -162,6 +162,8 @@ The timer, gauges, text and menus:
   - `arcade`: the arcade board's speed, a touch slower.
   - `arcade15`: the board on a 15 kHz arcade monitor, slower again.
   - or a number of frames a second, from 57 to 61.
+- `dc_rate`: the Dreamcast version's own speed. F1's RATE sets it when you're playing that version. Without it, the
+  Dreamcast version runs at `rate` too.
 
 With exclusive full screen on a G-Sync or FreeSync display, every frame is shown once, at the game's own speed. A
 normal 60 Hz display shows a frame twice now and then.

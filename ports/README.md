@@ -102,6 +102,7 @@ Settings in `cvs2.cfg`:
 
 - `rate = dc`, `arcade`, `arcade15` or a number from 57 to 61: the game's speed. `arcade` is the arcade board's
   slightly slower speed at 31 kHz, and `arcade15` its speed at 15 kHz.
+- `dc_rate`: the same, for the Dreamcast version only. Without it, both versions run at `rate`.
 - `vsync = on` or `off`: decide vsync yourself
 - `scale`, `pillars`, `resolution`, `aa`, `sprites` and `hud`: the picture (`PLAYING.md` covers each one)
 - `renderer = gl` or `soft`: use OpenGL or software drawing

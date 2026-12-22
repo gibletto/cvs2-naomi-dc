@@ -75,6 +75,8 @@ static const int built[MODES] = {
 #endif
 };
 
+static int mode = -1;
+
 #define CONFIG_KEYS 64
 static struct {
     char key[32];
@@ -249,6 +251,8 @@ static const struct {
     { "rate", "dc", ON_PC | ON_MISTER, NEEDS_ANY,
       "The game's frames a second, the sound kept in time with them: dc (59.94, the default), arcade (59.79, the\n"
       "arcade board at 31 kHz), arcade15 (59.01, at 15 kHz) or a number from 57 to 61" },
+    { "dc_rate", "dc", ON_PC, NEEDS_DC,
+      "The Dreamcast version's own rate (F1's RATE sets it there). Unset, it plays at rate too" },
     { "vrr", "auto", ON_MISTER, NEEDS_ANY,
       "Variable refresh: on for a FreeSync TV on HDMI (each frame shown as it comes, the game paced by its own clock);\n"
       "auto and off: the TV's refresh at the game's rate (MiSTer.ini's vsync_adjust=1 or 2 makes HDMI follow it)" },
@@ -412,7 +416,13 @@ static void config_template(void) {
                 fprintf(f, "# %.*s\n", (int)n, s);
                 s += n + (s[n] == '\n');
             }
-            fprintf(f, "# %s = %s\n", settings[i].key, settings[i].value);
+            if (!exists && strcmp(settings[i].key, "dc_rate") == 0) {
+                /* set in a new file; an older one's Dreamcast version stays at its rate */
+                fprintf(f, "%s = %s\n", settings[i].key, settings[i].value);
+                keep(settings[i].key, settings[i].value);
+            } else {
+                fprintf(f, "# %s = %s\n", settings[i].key, settings[i].value);
+            }
         }
     }
     fclose(f);
@@ -506,12 +516,22 @@ const char* config_get(const char* key) {
     return NULL;
 }
 
+/* the PC's Dreamcast version has a rate of its own, dc_rate; without one it plays at rate too */
+const char* config_rate_word(void) {
+    const char* dc = (ON_HERE & ON_PC) && mode == DC ? config_get("dc_rate") : NULL;
+    return dc != NULL ? dc : config_get("rate");
+}
+
+void config_rate_set(const char* value) {
+    config_set((ON_HERE & ON_PC) && mode == DC ? "dc_rate" : "rate", value);
+}
+
 /* rate: arcade (the board at 31 kHz, Kamui's JAMMA 31 kHz mode: 852 by 530 at 27 MHz), arcade15 (at 15 kHz: 852 by
    537 interlaced at 13.5 MHz, a frame each field), dc (the Dreamcast's VGA, 858 by 525 at 27 MHz, the default) or 57
    to 61; CVS2_FPS, for a test, any (0 as fast as it goes) */
 double config_rate(void) {
     const char* fps = getenv("CVS2_FPS");
-    const char* r = config_get("rate");
+    const char* r = config_rate_word();
     double hz;
     if (fps != NULL) {
         return atof(fps);
@@ -692,7 +712,6 @@ static int ask(const char* const path[MODES]) {
 #endif
 }
 
-static int mode = -1;
 static const char* path[MODES];
 #ifdef CVS2_ARCADE
 /* the arcade's folder as found: once a disc's image is found or made, path[ARCADE] is that image */

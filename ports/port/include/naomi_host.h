@@ -325,7 +325,9 @@ const char* pick_message(void);         /* why none can run ("" when the player 
 enum { PICK_QUIT, PICK_NO_DATA, PICK_NO_ARCADE, PICK_NO_DC, PICK_BAD_DISC, PICK_NO_ROOM };
 int pick_why(void);                     /* why pick_game or start_game gave up: a PICK_ */
 const char* config_get(const char* key);             /* cvs2.cfg's, or NULL */
-double config_rate(void);                            /* the game's frames a second: rate, or CVS2_FPS; 0 unpaced */
+double config_rate(void);                            /* the game's frames a second: rate (dc_rate), or CVS2_FPS; 0 unpaced */
+const char* config_rate_word(void);                  /* cvs2.cfg's rate for this version, or NULL */
+void config_rate_set(const char* value);             /* kept as rate, or the Dreamcast's as dc_rate */
 int config_on(const char* key);                      /* cvs2.cfg's key: 1 on, 0 off, -1 auto or not set */
 void config_read(void);                              /* cvs2.cfg read now, before pick_game reads it */
 int config_log_off(void);                            /* log = off (or CVS2_LOG=off): no log file */

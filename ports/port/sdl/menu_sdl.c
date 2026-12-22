@@ -432,8 +432,7 @@ static void change_renderer(int dir) {
 static const char* const three[] = { "auto", "on", "off" };
 static const char* const rates[] = { "dc", "arcade", "arcade15" };
 
-static const char* word(const char* key, const char* const* words, int n) {
-    const char* v = config_get(key);
+static const char* word_of(const char* v, const char* const* words, int n) {
     int i;
     for (i = 0; i < n; i++) {
         if (v != NULL && strcmp(v, words[i]) == 0) {
@@ -443,20 +442,27 @@ static const char* word(const char* key, const char* const* words, int n) {
     return words[0];
 }
 
-/* the next word (way 1) or the one before, kept in cvs2.cfg; from one not in the list, the first */
-static void turn_word(const char* key, const char* const* words, int n, int way) {
-    const char* v = config_get(key);
+static const char* word(const char* key, const char* const* words, int n) {
+    return word_of(config_get(key), words, n);
+}
+
+/* the word after v (way 1) or the one before; from one not in the list, the first */
+static const char* next_word(const char* v, const char* const* words, int n, int way) {
     int i;
     for (i = 0; i < n && (v == NULL || strcmp(v, words[i]) != 0); i++) {
     }
-    config_set(key, words[v == NULL ? (n + way) % n : i == n ? 0 : (i + n + way) % n]);
+    return words[v == NULL ? (n + way) % n : i == n ? 0 : (i + n + way) % n];
+}
+
+static void turn_word(const char* key, const char* const* words, int n, int way) {
+    config_set(key, next_word(config_get(key), words, n, way));
 }
 
 /* the rate's name and its frames a second; a number of cvs2.cfg's own as it is */
 static const char* rate_name(void) {
     static char text[32];
-    const char* v = config_get("rate");
-    const char* w = word("rate", rates, 3);
+    const char* v = config_rate_word();
+    const char* w = word_of(v, rates, 3);
     if (v != NULL && strcmp(v, w) != 0 && config_rate() != 27000000.0 / (858.0 * 525.0)) {
         snprintf(text, sizeof text, "%.2f", config_rate());
     } else {
@@ -1141,7 +1147,7 @@ static void act(int up, int down, int left, int right, int enter, int reset, int
     } else if ((left || right || enter) && row == ROW_FULL) {
         fullscreen_set((fullscreen_kind() + (left ? 2 : 1)) % 3);     /* off, desktop, exclusive */
     } else if ((left || right || enter) && row == ROW_RATE && !row_off(row)) {
-        turn_word("rate", rates, 3, left ? -1 : 1);
+        config_rate_set(next_word(config_rate_word(), rates, 3, left ? -1 : 1));
         pacing_changed();
     } else if ((left || right || enter) && (row == ROW_VSYNC || row == ROW_VRR)) {
         turn_word(row == ROW_VSYNC ? "vsync" : "vrr", three, 3, left ? -1 : 1);
