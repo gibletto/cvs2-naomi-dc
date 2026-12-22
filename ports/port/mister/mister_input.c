@@ -235,6 +235,7 @@ static int joy_tried, joy_unpack, joy_note, joy_net, joy_osd;
 static uint32_t pause_seen, set_seen;
 static int pause_pressed;
 static uint32_t joy_last[2];
+static uint64_t joy_held[2];         /* Start and Coin held since */
 
 static int joy_open(void) {
     const char* path = getenv("CVS2_JOY_SHM");
@@ -310,6 +311,7 @@ void mister_net_status(unsigned state, int ping, const char* code) {
 /* a quit's buttons held since (mister_us), or 0: two seconds by the clock, whatever the frame rate (the test
    program's frames are slower) */
 #define QUIT_US 2000000u
+#define QUIT_TAKEN ~0ull        /* taken already: not again till they're let go */
 
 static int quit_held(uint64_t* since, int down) {
     uint64_t now = mister_us();
@@ -320,19 +322,18 @@ static int quit_held(uint64_t* since, int down) {
     if (*since == 0) {
         *since = now;
     }
-    return now - *since >= QUIT_US;
+    return *since != QUIT_TAKEN && now - *since >= QUIT_US;
 }
 
 /* the core's order: right, left, down, up, LP, MP, HP, LK, MK, HK, Start, Coin, Test, Service, Pause */
 static void joy_read(HOST_INPUT* in) {
     static const uint32_t bits[] = { JVS_RIGHT, JVS_LEFT, JVS_DOWN, JVS_UP, JVS_B1, JVS_B2, JVS_B3, JVS_B4, JVS_B5,
                                      JVS_B6, JVS_START, 0, 0, JVS_SERVICE };
-    static uint64_t held[2];
     int p, i;
     for (p = 0; p < 2; p++) {
         uint32_t m = joy->joy_mask[p];
         /* Start and Coin held together for two seconds: quit */
-        if (quit_held(&held[p], (m & 0xC00) == 0xC00)) {
+        if (quit_held(&joy_held[p], (m & 0xC00) == 0xC00)) {
             quit_req = 1;
         }
         for (i = 0; i < (int)(sizeof bits / sizeof bits[0]); i++) {
@@ -382,6 +383,17 @@ void mister_input_read(HOST_INPUT* in) {
 
 int mister_input_quit(void) {
     return quit_req;
+}
+
+void mister_input_stay(void) {
+    int i;
+    quit_req = 0;
+    for (i = 0; i < 2; i++) {
+        joy_held[i] = joy_held[i] != 0 ? QUIT_TAKEN : 0;
+    }
+    for (i = 0; i < ndevs; i++) {
+        devs[i].quit_since = devs[i].quit_since != 0 ? QUIT_TAKEN : 0;
+    }
 }
 
 int mister_pause_asked(void) {

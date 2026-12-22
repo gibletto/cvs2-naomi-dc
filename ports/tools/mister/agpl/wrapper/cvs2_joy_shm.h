@@ -55,7 +55,8 @@ enum { CVS2_PAUSE_RUNNING, CVS2_PAUSE_PAUSED, CVS2_PAUSE_NET, CVS2_PAUSE_SCRIPT,
 enum { CVS2_SET_DIFFICULTY, CVS2_SET_DAMAGE, CVS2_SET_TIMER, CVS2_SET_SPEED, CVS2_SET_CONTINUE, CVS2_SET_JOIN,
 	CVS2_SET_EVENT, CVS2_SET_SOUND, CVS2_SET_DEMO, CVS2_SET_FREEPLAY, CVS2_SET_BATTLE };
 enum { CVS2_SET_UNLOCK = 11, CVS2_SET_VOLUME = 12, CVS2_SET_CROP = 13, CVS2_SET_DEFAULTS = 14, CVS2_SET_RESTART = 15,
-	CVS2_SET_TEST = 16, CVS2_SET_REGION = 17 };
+	CVS2_SET_TEST = 16, CVS2_SET_REGION = 17, CVS2_SET_LOBBY = 18, CVS2_SET_NETSTATS = 19 };
+// LOBBY: 1 opens the online lobby, 0 leaves its match (its value: 1 in one); NETSTATS: 0 none, 1 names, 2 ping, 3 all
 #define CVS2_SETS_SHOWN   1          // set_value holds the arcade's settings
 #define CVS2_SETS_NET     2          // not now: netplay (both sides play the host's)
 #define CVS2_SETS_SCRIPT  4          // not now: a replay or a test runs
@@ -66,5 +67,6 @@ enum { CVS2_SET_UNLOCK = 11, CVS2_SET_VOLUME = 12, CVS2_SET_CROP = 13, CVS2_SET_
 #define CVS2_SETS_UNLOCK  128        // set_value has unlock and the game takes it (an older game doesn't)
 #define CVS2_SETS_TESTMENU 256       // the game opens its test menu when asked
 #define CVS2_SETS_REGION  512        // set_value has the region (the arcade's)
+#define CVS2_SETS_LOBBY   1024       // the game has the online lobby
 
 #endif

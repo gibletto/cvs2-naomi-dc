@@ -303,6 +303,18 @@ static const struct {
       "Whether a newer release is out: on or off. At most once a day, at the start, it asks GitHub for the latest\n"
       "release's version (GitHub sees your IP address). A newer one shows in F1 with UPDATE NOW. Nothing is downloaded\n"
       "unless you pick that; then the release's package is checked against its signature before it's used" },
+#ifdef CVS2_NETPLAY
+    { "net_lobby", "https://decomp-lobby.com", ON_PC | ON_MISTER, NEEDS_ANY,
+      "The online lobby's server (PLAY ONLINE on the netplay page). It's only contacted once you open the lobby" },
+    { "net_challenges", "on", ON_PC | ON_MISTER, NEEDS_ANY,
+      "In the lobby without hosting: other players can challenge you (on), or you show as busy (off)" },
+    { "net_direct", "off", ON_PC | ON_MISTER, NEEDS_ANY,
+      "The lobby's matches go through its relay, which keeps your IP address from the other player (off). On: straight\n"
+      "to the other player, when they have it on too. The ping can be lower, and you can see each other's IP address" },
+    { "net_stats", "all", ON_PC | ON_MISTER, NEEDS_ANY,
+      "At the top of a match: off, names, ping (names and ping), or all: the frames rolled back (R) and the input delay\n"
+      "(D) too. F3 (the MiSTer's: its OSD) changes it in a match" },
+#endif
     { "update_remind", "on", ON_PC, NEEDS_ANY,
       "The note at the start when a newer release is out (UPDATE NOW, LATER, DON'T REMIND ME): on or off. F1 shows a\n"
       "newer one either way (F1's REMIND ME sets it too)" },
@@ -1402,6 +1414,8 @@ int game_offer(void) {
     return arcade_version() == NAOMI_0008 ? GAME_0008 : GAME_0007A;
 }
 
+static int own_mode = -1;   /* this side's, while it plays the other side's */
+
 int game_take(int game) {
     int m = game >= GAME_DC ? DC : ARCADE;
     if (game < 0 || game >= GAMES || !built[m] || !found[m]) {
@@ -1421,11 +1435,21 @@ int game_take(int game) {
     }
 #endif
     if (m != mode) {
+        own_mode = own_mode < 0 ? mode : own_mode;
         mode = m;
         host_log("%s mode, from %s, as the other side plays", modes[mode].name, path[mode]);
     }
     net_game = game;
     return 1;
+}
+
+/* after the match: this side's own game again */
+void game_put_back(void) {
+    if (own_mode >= 0) {
+        mode = own_mode;
+        own_mode = -1;
+    }
+    net_game = -1;
 }
 
 static uint64_t fnv(uint64_t h, const unsigned char* p, size_t n) {

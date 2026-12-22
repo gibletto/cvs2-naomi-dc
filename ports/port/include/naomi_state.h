@@ -99,6 +99,7 @@ typedef struct {
 } STATE_UNDO_STATS;
 const STATE_WATCH* state_watch_host(void);  /* the host's, or NULL (port/sys/state_watch.c) */
 int state_undo_start(const STATE_WATCH* w, void* const* p, const size_t* n, int zones);   /* page-aligned zones */
+void state_undo_stop(void);             /* the log over: another can start */
 int state_undo_written(void* at);           /* the watch's report: 0 when the address isn't the log's */
 void state_undo_touch(void* p, size_t n);   /* before the kernel writes there */
 uint32_t state_undo_mark(void);             /* a save's token */
@@ -121,8 +122,8 @@ double state_ticks_ms(uint64_t t);
 typedef struct STATE STATE;
 
 int state_init(void);                   /* once the game runs: 0 if its state can't be kept */
-void state_close(void);                 /* a delay-based session over: its sums let go, so that the next state_init
-                                           starts again (on either program); an undo log stays for the run */
+void state_close(void);                 /* a session over: all of it let go, the undo log too, so that the next state_init
+                                           starts again (on either program) */
 STATE* state_new(void);
 void state_save(STATE* s);
 int state_load(const STATE* s);         /* 0, nothing changed, when it holds no sane state or the undo log no

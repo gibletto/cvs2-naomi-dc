@@ -70,10 +70,11 @@
 #include "net_udp.h"
 #include "net_code.h"
 #include "net_relay.h"
+#include "lobby_relay.h"
 #include "game_id.h"
 
 #define INPUT_SIZE 4
-#define PROTO 12
+#define PROTO 13
 #define LATE_MOST 512
 #define HELLO_FIELDS 35       /* then a tag (the room code's key's), and the joining side's public key */
 #define HELLO_BODY 75
@@ -103,7 +104,7 @@
                      JVS_B5 | JVS_B6 | JVS_SERVICE)
 
 enum { OFF, HOST, JOIN, STRESS };
-enum { M_HELLO = 1, M_WELCOME, M_REFUSE, M_READY = 6, M_GO, M_DATA, M_FIND, M_HERE, M_PUNCH };
+enum { M_HELLO = 1, M_WELCOME, M_REFUSE, M_READY = 6, M_GO, M_DATA, M_FIND, M_HERE, M_PUNCH, M_STATS };
 enum { R_FULL = 1, R_VERSION, R_SETTINGS, R_DATA, R_TERMS, R_CODE, R_MOST = R_CODE };     /* a refusal's reason */
 static const char* const reasons[] = {
     "The other side refused.", "That game already has its second player.", DIFFERENT,
@@ -145,6 +146,7 @@ static double ping_ms = -1;
 static int finding;         /* joining "lan": the first host on this network that answers */
 static int other_version;   /* a game or a player on this network runs another version (which, never said) */
 static unsigned short lan_port = LAN_PORT;
+static unsigned short near_port;   /* a code joined as CODE/PORT: the host's own port, asked for on this network too */
 
 /* the room code: this side's public address, as a STUN server sees the game's socket; and the other side's code
    that a host may be given (net_peer), to open its own router's way first */
@@ -287,6 +289,9 @@ static KEYS keys;                   /* the session's */
 static uint64_t seq_out, seq_top, seq_seen;     /* the numbers sent, and the newest and the 64 before it got */
 static int seq_any;
 static int relayed;                 /* the host's game through a relay (net_relay) */
+static char lane_at[64], lane_ticket[LANE_TICKET + 1];     /* the lobby's relay for the next session, or "" */
+static int laned;                   /* both sides through it */
+static int lane_said;
 static int open_door;               /* net_open = on: a hello from the internet needs no key */
 static double session_at, shown_at; /* for the watchdog */
 static double started_at;           /* holds in the first seconds are the two sides starting, not counted */
@@ -301,9 +306,15 @@ typedef struct {
 
 /* after the start: each side's data (game_data_id), sent until each has the other's */
 #define DATA_SIZE 14
+#define STATS_SIZE 7            /* and each side's delay and rollback, twice a second, for the players to see */
+#define STATS_EACH 500
+#define LEAVE_MS 450
 static uint64_t data_mine, data_theirs;
 static int data_have, data_acked, data_owed, data_agreed;
 static double data_last;
+static int back_now, back_most;     /* frames shown on a guess: the most in this half second, and in the last */
+static int their_delay = -1, their_back = -1;
+static double stats_last;
 static char over_text[160];
 
 static struct {
@@ -982,6 +993,16 @@ static void handle(const GekkoNetResult* r) {
         return;
     }
     if (strcmp(peer, from) != 0) {
+        if (near_port != 0 && !welcomed && p[4] == M_WELCOME && n == WELCOME_SIZE && nearby(from)) {
+            /* the host is on this network, and has the code's key: its address here instead */
+            char far[sizeof peer];
+            snprintf(far, sizeof far, "%s", peer);
+            snprintf(peer, sizeof peer, "%s", from);
+            got_welcome(p, n);
+            if (!welcomed) {
+                snprintf(peer, sizeof peer, "%s", far);
+            }
+        }
         return;
     }
     if (p[4] == M_REFUSE && !go && n == REFUSE_SIZE && memcmp(p + 6, nonce, 8) == 0) {
@@ -1081,6 +1102,8 @@ static GekkoNetResult** shim_receive(int* length) {
             if (size >= 5 && memcmp(b, magic, 4) == 0) {
                 if (b[4] == M_DATA) {
                     got_data(b, size);
+                } else if (b[4] == M_STATS && size == STATS_SIZE) {
+                    their_delay = b[5], their_back = b[6];
                 }
             } else if (size > 0) {
                 memcpy(r[i]->data, b, (size_t)size);
@@ -1331,7 +1354,18 @@ int net_start(const NET_FRONT* f) {
         return 0;
     }
     e = getenv("CVS2_NET_RELAY") != NULL ? getenv("CVS2_NET_RELAY") : config_get("net_relay");
-    if (role == HOST && e != NULL && strcmp(e, "off") != 0) {
+    if (lane_at[0] != 0) {
+        char at[32];
+        GekkoNetAdapter* w = net_udp_resolve(lane_at, at, sizeof at) ? lane_wrap(sock, at, lane_ticket) : NULL;
+        lane_at[0] = 0;
+        memset(lane_ticket, 0, sizeof lane_ticket);
+        if (w == NULL) {
+            tell_front("Netplay: the relay couldn't be found.");
+            return 0;
+        }
+        sock = w;
+        laned = 1;
+    } else if (role == HOST && e != NULL && strcmp(e, "off") != 0) {
         char at[32];
         GekkoNetAdapter* w = net_udp_resolve(e, at, sizeof at) ? relay_wrap(sock, at) : NULL;
         if (w == NULL) {
@@ -1343,6 +1377,12 @@ int net_start(const NET_FRONT* f) {
         relayed = 1;
     }
     other_version = 0;
+    near_port = 0;
+    if (role == JOIN && strchr(peer, '/') != NULL) {
+        char* own = strchr(peer, '/');
+        *own = 0;
+        near_port = net_udp_broadcast() ? (unsigned short)number(own + 1, 1, 65535, LAN_PORT) : 0;
+    }
     if (role == JOIN && (strcmp(peer, "lan") == 0 || strncmp(peer, "lan:", 4) == 0)) {
         /* "lan" or "lan:PORT": the first host on this network that answers, found by broadcast */
         lan_port = (unsigned short)(peer[3] == ':' ? number(peer + 4, 1, 65535, LAN_PORT) : LAN_PORT);
@@ -1352,8 +1392,13 @@ int net_start(const NET_FRONT* f) {
             return 0;
         }
     } else if (role == JOIN && code_read(peer, &code_ip, &code_port, &join_key)) {
+        if (laned) {
+            lane_place(&code_ip, &code_port);   /* the way in nearest this side */
+            near_port = 0;
+        } else {
+            stun_start();       /* this side's code too, for a host whose router needs it */
+        }
         address_text(peer, sizeof peer, code_ip, code_port);
-        stun_start();       /* this side's code too, for a host whose router needs it */
     } else if (role == JOIN && !net_udp_resolve(peer, peer, sizeof peer)) {
         snprintf(title, sizeof title, "Netplay: %s is not a code or an address to join (IP:PORT).", peer);
         tell_front(title);
@@ -1369,12 +1414,12 @@ int net_start(const NET_FRONT* f) {
         shared.clock = shared.clock < CLOCK_LO ? CLOCK_LO : shared.clock > CLOCK_HI ? CLOCK_HI : shared.clock;
         snprintf(title, sizeof title, "Capcom vs. SNK 2: waiting for the other player on port %u", port);
         host_log("netplay: hosting on port %u, delay %d%s, prediction %d%s", port, delay, delay_auto ? " or more (auto)" : "",
-                 window, relayed ? ", through a relay" : "");
-        if (!relayed) {
+                 window, net_relayed() ? ", through a relay" : "");
+        if (!net_relayed()) {
             stun_start();
         }
         e = getenv("CVS2_NET_PEER") != NULL ? getenv("CVS2_NET_PEER") : config_get("net_peer");
-        if (e != NULL && !relayed && code_read(e, &code_ip, &code_port, NULL)) {
+        if (e != NULL && !net_relayed() && code_read(e, &code_ip, &code_port, NULL)) {
             address_text(punch_to, sizeof punch_to, code_ip, code_port);
             host_log("netplay: opening the way to %s", punch_to);
         }
@@ -1428,6 +1473,23 @@ int net_start(const NET_FRONT* f) {
                 host_log("netplay: this side's code %s (the relay's)", code_text);
             }
         }
+        if (laned) {
+            int r = lane_tick(t);
+            if (r < 0) {
+                tell_front("Netplay: the relay didn't answer.");
+                return 0;
+            }
+            if (r > 0 && role == HOST && code_text[0] == 0) {
+                uint32_t ip;
+                uint16_t p;
+                lane_place(&ip, &p);
+                code_make(ip, p, room_key, code_text);
+            }
+            if (r > 0 && !lane_said) {
+                lane_said = 1;
+                host_log("netplay: through the lobby's relay");
+            }
+        }
         if (punch_to[0] != 0 && peer[0] == 0 && t - punched > 250) {
             /* to the other side's code, so that this side's router lets its hello in */
             unsigned char g[8];
@@ -1462,6 +1524,9 @@ int net_start(const NET_FRONT* f) {
                 mac_put(p, READY_MAC, keys.mac_jh);
             }
             send_to(peer, p, ready ? READY_SIZE : HELLO_SIZE);
+            if (!ready && near_port != 0) {
+                net_udp_broadcast_all(p, HELLO_SIZE, near_port);
+            }
             last = t;
         }
         if (!net_udp_read_full()) {
@@ -1724,6 +1789,21 @@ static void delay_turn(void) {
     }
 }
 
+static void send_stats(void) {
+    double t = now_ms();
+    unsigned char p[STATS_SIZE];
+    int k;
+    if (t - stats_last < STATS_EACH) {
+        return;
+    }
+    stats_last = t;
+    back_most = back_now, back_now = 0;
+    k = header(p, M_STATS);
+    p[k++] = (unsigned char)delay;
+    p[k++] = (unsigned char)back_most;
+    seal_to(peer, p, k);
+}
+
 static int frame_turn(HOST_INPUT* in, int test_run) {
     unsigned char mine[INPUT_SIZE], other[INPUT_SIZE];
     GekkoGameEvent** ev;
@@ -1819,6 +1899,11 @@ static int frame_turn(HOST_INPUT* in, int test_run) {
                 ran += now_ms() - r;
             }
             board_resim = 0;
+            if (front->fought != NULL && naomi_program() != NULL && naomi_program()->fight != NULL) {
+                HOST_FIGHT now;
+                naomi_program()->fight(&now);
+                front->fought(f, &now);
+            }
             if (lockstep && role != STRESS) {
                 double t1 = now_ms();
                 rolling_sum = state_sum_rolling(f, (unsigned)sum_parts);
@@ -1947,6 +2032,9 @@ static int frame_turn(HOST_INPUT* in, int test_run) {
         if (relayed) {
             relay_tick(t);
         }
+        if (laned) {
+            lane_tick(t);
+        }
     }
     if (role != STRESS && started && !lockstep) {
         /* a short stop in the other side's input, which rollback plays through on guesses: its new inputs 3 frames or
@@ -1975,7 +2063,9 @@ static int frame_turn(HOST_INPUT* in, int test_run) {
         if (shown && !lockstep) {
             st.guess_sum += guess, st.guess_n++;
             st.guess_most = (unsigned)guess > st.guess_most ? (unsigned)guess : st.guess_most;
+            back_now = guess > back_now ? guess : back_now;
         }
+        send_stats();
         if (frames_file != NULL) {
             fprintf(frames_file, "%.2f %u %u %.2f %d\n", now_ms(), shown ? next : 0, st.resim - resim_before, a, guess);
         }
@@ -2056,6 +2146,7 @@ static void* poll_main(void* arg) {
 static void poll_begin(void) {
 #ifdef __linux__
     if (poll_thread && !poll_made) {
+        poll_asked = poll_stop = 0;
         poll_made = pthread_create(&poller, NULL, poll_main, NULL) == 0;
         host_log("netplay: the polls between frames on a thread of their own%s", poll_made ? "" : ": not made");
     }
@@ -2201,14 +2292,23 @@ const char* net_peer(void) {
 }
 
 int net_relayed(void) {
-    return relayed;
+    return relayed || laned;
+}
+
+int net_lane(const char* relay, const char* ticket) {
+    if (strlen(relay) >= sizeof lane_at || strlen(ticket) != LANE_TICKET) {
+        return 0;
+    }
+    snprintf(lane_at, sizeof lane_at, "%s", relay);
+    snprintf(lane_ticket, sizeof lane_ticket, "%s", ticket);
+    return 1;
 }
 
 /* the host, while waiting: the other side's code (as net_peer), so that this side's router lets its hello in */
 int net_open_way(const char* code) {
     uint32_t ip;
     uint16_t p;
-    if (role != HOST || relayed || !code_read(code, &ip, &p, NULL)) {
+    if (role != HOST || net_relayed() || !code_read(code, &ip, &p, NULL)) {
         return 0;     /* through a relay this side's address stays its own */
     }
     address_text(punch_to, sizeof punch_to, ip, p);
@@ -2224,13 +2324,19 @@ int net_delay(void) {
     return delay;
 }
 
+/* player pl's (0 or 1) delay and frames rolled back, -1 not known yet */
+void net_side(int pl, int* own_delay, int* back) {
+    *own_delay = pl == local ? delay : their_delay;
+    *back = pl == local ? back_most : their_back;
+}
+
 int net_delay_auto(void) {
     return delay_auto && !lockstep;
 }
 
 const char* net_over_text(void) {
     static char text[320];
-    snprintf(text, sizeof text, "%s", over_text[0] != 0 ? over_text : "The other player left the game.");
+    snprintf(text, sizeof text, "%s", over_text[0] != 0 ? over_text : NET_LEFT);
     if (st.holds > 0) {
         size_t n = strlen(text);
         snprintf(text + n, sizeof text - n, " Their input stalled %u time%s (the longest %.1f s).", st.holds,
@@ -2349,10 +2455,19 @@ void net_report(void) {
         frames_file = NULL;
     }
     if (role != STRESS && !over) {
-        gekko_disconnect_actor(gs, local);  /* the other side told now, not at its timeout */
+        /* the other side told now, not at its timeout: a few times, as a packet may be lost */
+        double until = now_ms() + LEAVE_MS;
+        gekko_disconnect_actor(gs, local);
+        while (now_ms() < until) {
+            gekko_network_poll(gs);
+            front->sleep_ms(5);
+        }
     }
     if (relayed) {
         relay_close();
+    }
+    if (laned) {
+        lane_close();
     }
     gekko_destroy(&gs);
     crypto_wipe(&keys, sizeof keys);
@@ -2369,6 +2484,9 @@ void net_close(void) {
     }
     if (relayed) {
         relay_close();
+    }
+    if (laned) {
+        lane_close();
     }
     for (i = 0; i < nlate; i++) {
         free(late[i].to.data);
@@ -2392,8 +2510,13 @@ void net_close(void) {
     role = OFF;
     cfg_off = 1;        /* cvs2.cfg's net_host or net_join started this run's first session at most */
     port = own_port = 0;
+    lane_at[0] = 0;
+    crypto_wipe(lane_ticket, sizeof lane_ticket);
     peer[0] = stun_to[0] = code_text[0] = punch_to[0] = refused[0] = refused_maybe[0] = over_text[0] = 0;
-    finding = relayed = limited = lockstep = 0;
+    finding = relayed = laned = lane_said = limited = lockstep = 0;
+    other_version = 0;
+    near_port = 0, lan_port = LAN_PORT;
+    back_now = back_most = 0, their_delay = their_back = -1, stats_last = 0;
     ping_ms = -1;
     round_over = -1;
     auto_lower = auto_first = 0;

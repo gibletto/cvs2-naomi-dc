@@ -18,13 +18,19 @@ void netmenu_top(void);                     /* the top row chosen */
 int menu_news_take(void);                   /* menu_sdl.c: up from the top row, to a newer release's news: 1 if there */
 int menu_news_chosen(void);                 /* its news chosen */
 void netmenu_mouse(int click, int line, int col);   /* the mouse on the tab: its button (0 a move), the line and column under it */
+void netmenu_open_lobby(int game);          /* the online lobby; game: leaving it goes to the game, not the tab */
+void netmenu_close(void);                   /* a match begins: none of its screens stay */
+int netmenu_in_lobby(void);                 /* its screens are up: they take every key */
+int netmenu_left(void);                     /* 1 once: the lobby was left for the game, so the menu closes */
+void netmenu_lobby_mouse(int click, int x, int y);
 void netmenu_draw(uint32_t* frame, int w, int h, int line_h, int foot);     /* under the menu's tab bar */
 void netmenu_lobby_draw(uint32_t* frame, int w, int h);
 int netmenu_lobby_event(const SDL_Event* e);   /* 0: the player gave up */
 void netmenu_said_draw(uint32_t* frame, int w, int h, const char* text, int back);
 int netmenu_said_event(const SDL_Event* e);    /* 1: read */
 
-/* netplay.c: the game started again from its boot, as --host or --join VALUE, or without netplay (flag NULL) */
-void net_relaunch(const char* flag, const char* value);
+/* netplay.c: a session to begin, --host PORT or --join VALUE, or the lobby's match (flag NULL) */
+void net_ask(const char* flag, const char* value);
+int net_waited(void);                           /* the lobby's match has been connecting for a while */
 
 #endif

@@ -6,6 +6,7 @@
 #define NET_PLAY_H
 
 #include "naomi_input.h"
+#include "naomi_host.h"
 
 /* what the front end gives the netplay */
 typedef struct {
@@ -23,9 +24,10 @@ typedef struct {
     void (*set_rate)(double hz);            /* the rate both sides agreed (the slower side's); or NULL */
     double screen_hz;                       /* its screen's refreshes a second, 0 unknown: from 120, the picture
                                                comes sooner, so auto's most delay is 3, not 2 */
+    void (*fought)(unsigned frame, const HOST_FIGHT* f);    /* the fight after each frame, those run again too; or NULL */
 } NET_FRONT;
 
-int net_args(int* argc, char** argv);   /* takes out --host [PORT], --join CODE|IP:PORT|lan, --net off (cvs2.cfg's
+int net_args(int* argc, char** argv);   /* takes out --host [PORT], --join CODE[/PORT]|IP:PORT|lan, --net off (cvs2.cfg's
                                            net_host and net_join left alone) and cvs2://join/CODE: 1 for netplay or
                                            the check */
 const char* net_link(void);             /* a cvs2://join/CODE link's code, or "" */
@@ -46,6 +48,7 @@ int net_wait_holds(void);               /* net_frame waited: 1 when that is a he
 int net_wait_free(void);                /* a wait isn't owed: this side is ahead, so it can't make the wait up */
 int net_over(void);                     /* the other side left, or the session can't go on */
 const char* net_over_text(void);        /* why, for the player */
+#define NET_LEFT "The other player left the game."   /* when that's all */
 int net_ping(void);                     /* ms, -1 unknown */
 const char* net_code(void);             /* this side's room code, or "" */
 const char* net_doing(void);            /* while connecting: hosting, looking on the LAN or joining, as text */
@@ -53,14 +56,18 @@ int net_other_version(void);    /* while connecting: another version seen on thi
 int net_hosting(void);
 int net_port(void);                     /* the host's UDP port (0 when joining) */
 const char* net_peer(void);             /* the other side's IP:PORT, "" until known */
-int net_relayed(void);                  /* hosting through a relay (net_relay): the code is the relay's */
+int net_relayed(void);                  /* through a relay: hosting on one (net_relay), or the lobby's */
+int net_lane(const char* relay, const char* ticket);   /* before net_start: both sides through the lobby's relay
+                                           (lobby_relay.h) at NAME:PORT; 0 when they're no good */
 int net_open_way(const char* code);     /* the host, while waiting: the other side's code; 0 when it isn't one */
 int net_lockstep(void);                 /* 1: delay-based */
 int net_delay(void);
+void net_side(int pl, int* own_delay, int* back);   /* player pl's (0 or 1) delay and, in rollback, the most frames
+                                                       guessed in the last half second; -1 not known yet */
 int net_delay_auto(void);                /* 1: rollback's delay picked from the ping */
 void net_report(void);
 void net_close(void);                   /* the session over (net_report's counts logged if they weren't), or one that
                                            never started: all let go for another net_start, the game to be started
-                                           again (delay-based fronts only: a rollback's undo log stays for the run) */
+                                           again */
 
 #endif

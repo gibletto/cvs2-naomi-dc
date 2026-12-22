@@ -131,6 +131,9 @@ void Gekko::MessageSystem::SendPendingOutput(GekkoNetAdapter* host)
 			SendInputsToPeer(peer.get(), host, false);
 		}
 	}
+	// acks that no inputs took along
+	SendPendingAcks(host);
+
 	// check for disconnects (runs even in spectator sessions with no locals)
 	if (!remotes.empty()) {
 		HandleTooFarBehindActors(false);
@@ -319,6 +322,17 @@ void Gekko::MessageSystem::SendInputAck(Handle player, Frame frame, i8 local_adv
         return;
     }
 
+    // a side with inputs of its own to send puts the ack in with them
+    if (!locals.empty()) {
+        plyr->ack_frame = frame;
+        plyr->ack_advantage = local_advantage;
+        if (!plyr->ack_due) {
+            plyr->ack_due = true;
+            plyr->ack_since = TimeSinceEpoch();
+        }
+        return;
+    }
+
     _pending_output.push(std::make_unique<NetData>());
     auto& message = _pending_output.back();
 
@@ -331,6 +345,51 @@ void Gekko::MessageSystem::SendInputAck(Handle player, Frame frame, i8 local_adv
 	body.frame_advantage = local_advantage;
 
     message->pkt.body = body;
+}
+
+void Gekko::MessageSystem::SendPendingAcks(GekkoNetAdapter* host)
+{
+    const u64 now = TimeSinceEpoch();
+
+    for (auto& peer : remotes) {
+        if (!peer->ack_due || peer->ack_since + NetStats::ACK_HOLD > now) {
+            continue;
+        }
+
+        peer->ack_due = false;
+
+        if (peer->address.GetSize() == 0 || peer->GetStatus() == Disconnected) {
+            continue;
+        }
+
+        NetData data;
+        data.addr.Copy(&peer->address);
+        data.pkt.header.type = InputAck;
+        data.pkt.header.magic = peer->session_magic;
+
+        InputAckMsg body = {};
+        body.ack_frame = peer->ack_frame;
+        body.frame_advantage = peer->ack_advantage;
+        data.pkt.body = body;
+
+        SendDataTo(&data, host);
+    }
+}
+
+void Gekko::MessageSystem::SendAckedInputs(Player* peer, GekkoNetAdapter* host, PacketType type, const InputMsg& msg)
+{
+    NetData data;
+    data.addr.Copy(&peer->address);
+    data.pkt.header.type = type;
+    data.pkt.header.magic = peer->session_magic;
+
+    InputMsg body = msg;
+    body.ack_frame = peer->ack_frame;
+    body.frame_advantage = peer->ack_advantage;
+    data.pkt.body = std::move(body);
+
+    SendDataTo(&data, host);
+    peer->ack_due = false;
 }
 
 std::vector<Handle> Gekko::MessageSystem::GetRemoteHandlesForAddress(NetAddress* addr)
@@ -893,6 +952,12 @@ void Gekko::MessageSystem::ParsePacket(NetAddress& addr, NetPacket& pkt, u32 pac
             return;
         case Inputs:
         case SpectatorInputs:
+            // the ack counts even when the inputs hold nothing new
+            if (pkt.header.type == Inputs) {
+                if (auto body = std::get_if<InputMsg>(&pkt.body)) {
+                    TakeAck(addr, body->ack_frame, body->frame_advantage);
+                }
+            }
             OnInputs(addr, pkt);
             return;
         case InputAck:
@@ -1171,9 +1236,11 @@ void Gekko::MessageSystem::OnInputAck(NetAddress& addr, NetPacket& pkt)
         return;
     }
 
-    const Frame ack_frame = body->ack_frame;
-    const i8 remote_advantage = (i8)body->frame_advantage;
+    TakeAck(addr, body->ack_frame, body->frame_advantage);
+}
 
+void Gekko::MessageSystem::TakeAck(NetAddress& addr, Frame ack_frame, i8 remote_advantage)
+{
     // a peer has no more than was sent to it: an ack past that would end its inputs being sent
     Frame newest_sent = GameInput::NULL_FRAME;
     for (auto& local : locals) {
@@ -1562,23 +1629,19 @@ void Gekko::MessageSystem::SendInputsToPeer(Player* peer, GekkoNetAdapter* host,
     // peer is caught up, nothing to send
     if (peer->stats.last_acked_frame >= last_input) return;
 
+    // all of it is on its way: an ack for a part of it is no reason to send the rest again so soon
+    if (!peer->input_cache.packets.empty() && peer->input_cache.last_input_frame == last_input &&
+        peer->last_input_send_time + NetStats::INPUT_RETRY_INTERVAL > TimeSinceEpoch()) {
+        return;
+    }
+
     // check per-peer cache
     if (peer->input_cache.IsValid(peer->stats.last_acked_frame, last_input)) {
-        // cache hit: nothing new to send, this is a pure re-send — rate limit it
-        const u64 now = TimeSinceEpoch();
-        if (peer->last_input_send_time + NetStats::INPUT_RETRY_INTERVAL > now) {
-            return;
-        }
+        // cache hit: nothing new to send, this is a pure re-send
         for (const auto& cached_msg : peer->input_cache.packets) {
-            NetData data;
-            data.addr.Copy(&peer->address);
-            data.pkt.header.type = packet_type;
-            data.pkt.header.magic = peer->session_magic;
-            data.pkt.body = cached_msg;
-
-            SendDataTo(&data, host);
+            SendAckedInputs(peer, host, packet_type, cached_msg);
         }
-        peer->last_input_send_time = now;
+        peer->last_input_send_time = TimeSinceEpoch();
         return;
     }
 
@@ -1637,13 +1700,7 @@ void Gekko::MessageSystem::SendInputsToPeer(Player* peer, GekkoNetAdapter* host,
         // cache and send
         peer->input_cache.packets.push_back(msg);
 
-        NetData data;
-        data.addr.Copy(&peer->address);
-        data.pkt.header.type = packet_type;
-        data.pkt.header.magic = peer->session_magic;
-        data.pkt.body = std::move(msg);
-
-        SendDataTo(&data, host);
+        SendAckedInputs(peer, host, packet_type, msg);
     }
 
     peer->last_input_send_time = TimeSinceEpoch();

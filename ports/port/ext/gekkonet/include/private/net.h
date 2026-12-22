@@ -48,6 +48,8 @@ namespace Gekko {
         u16 input_count;
         u16 total_size;
         u8 compressed;    // bytes, not bool: a peer may send any value
+        Frame ack_frame = -1;       // the sender's newest ack, which most often needs no packet of its own
+        i8 frame_advantage = 0;
 
         std::vector<u8> inputs;
     };
@@ -125,6 +127,7 @@ namespace Gekko {
         static const u64 SYNC_MSG_DELAY = 200;
         static const u64 NET_CHECK_DELAY = 500;
         static const u64 INPUT_RETRY_INTERVAL = 200;
+        static const u64 ACK_HOLD = 34;     // an ack waits this long, two frames, for inputs to go with
         static const u32 RTT_HISTORY_SIZE = 10;
 
         Frame last_acked_frame = -1;

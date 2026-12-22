@@ -48,7 +48,7 @@ typedef struct {
     unsigned char* copy;        /* compared: the zone as at the last mark */
 } ZONE;
 
-static const STATE_WATCH* w;
+static const STATE_WATCH* w;     /* NULL when no log runs */
 static ZONE zone[ZONES_MOST];
 static int nzones, ncompared;
 static size_t page_n;
@@ -336,6 +336,61 @@ int state_undo_start(const STATE_WATCH* watch, void* const* p, const size_t* n, 
     return 1;
 }
 
+static void pieces_let_go(PIECE* p) {
+    while (p != NULL) {
+        PIECE* next = p->next;
+        free(p->bytes);
+        free(p);
+        p = next;
+    }
+}
+
+/* the log over: its zones writable again and its memory let go, so that another can start */
+void state_undo_stop(void) {
+    int i;
+    if (w == NULL) {
+        return;
+    }
+    state_undo_then_close();
+    lock();
+    for (i = 0; i < nzones; i++) {
+        if (zone[i].faults) {
+            protect_or_stop(zone[i].p, zone[i].n, 0);
+        }
+        free(zone[i].copy);
+        zone[i].copy = NULL;
+        if (audit_copy != NULL) {
+            free(audit_copy[i]);
+        }
+    }
+    for (i = 0; i < nparts; i++) {
+        pieces_let_go(part[i].first);
+    }
+    pieces_let_go(spare);
+    free(audit_copy);
+    free(written);
+    free(hot);
+    free(streak);
+    free(last_part);
+    free(hot_list);
+    free(changed);
+    free(changed_list);
+    free(part);
+    free(then_at);
+    free(then_list);
+    free(to_protect);
+    audit_copy = NULL, audit_pending = 0;
+    written = hot = streak = changed = NULL;
+    last_part = hot_list = changed_list = then_list = to_protect = NULL;
+    part = NULL, then_at = NULL, spare = NULL;
+    nparts = nspare = overflow = changes_lost = 0;
+    nhot = nchanged = nto_protect = 0;
+    pages_now = 0;
+    memset(&st, 0, sizeof st);
+    w = NULL;
+    unlock();
+}
+
 /* the watch's report of a write, before it goes ahead: 0 when the address isn't the log's */
 int state_undo_written(void* at) {
     uint32_t g;
@@ -343,6 +398,10 @@ int state_undo_written(void* at) {
         return 0;
     }
     lock();
+    if (w == NULL) {
+        unlock();
+        return 1;       /* another thread's, as the log stopped: the page is writable now */
+    }
     if (!written[g]) {
         if (!overflow) {
             log_page(g, page_at(g));

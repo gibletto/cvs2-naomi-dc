@@ -34,6 +34,8 @@ On a LAN, `--join lan` finds the host by itself, so you don't need a code. A hos
 - `port/net/net_code.c`: room codes and STUN messages, tested and fuzzed by `test_net_code.c`.
 - `port/net/net_relay.c`: talking to a relay. `port/relay/cvs2_relay.c` is the relay itself, and `net_relay.h`
   describes how they talk.
+- `port/net/net_report.c`: a lobby match's finished games as whole numbers, read once a frame can't be rolled back any more,
+  so both sides get the same. `lobby_report.c` sends them.
 - `port/ext/monocypher`: [Monocypher](https://monocypher.org), for the keys (X25519) and encryption
   (XChaCha20-Poly1305).
 - `port/naomi/naomi_state.c`, `state_undo.c`, `state_syms.c`, `state_min.c` and `port/sys/state_watch.c`: saving and

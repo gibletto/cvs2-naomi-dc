@@ -58,7 +58,7 @@ static int numbers(const char* v, int n[3]) {
     return parts >= 2;
 }
 
-/* a newer than b */
+/* a newer than b; a release is newer than its own release candidates (1.0.0-rc1) */
 static int newer_than(const char* a, const char* b) {
     int x[3], y[3], i;
     if (!numbers(a, x) || !numbers(b, y)) {
@@ -66,7 +66,7 @@ static int newer_than(const char* a, const char* b) {
     }
     for (i = 0; i < 3 && x[i] == y[i]; i++) {
     }
-    return i < 3 && x[i] > y[i];
+    return i < 3 ? x[i] > y[i] : strstr(b, "-rc") != NULL && strstr(a, "-rc") == NULL;
 }
 
 /* a release's tag as this takes it: digits and dots only, as 0.9.8 */

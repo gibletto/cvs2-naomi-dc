@@ -36,6 +36,9 @@
 #include "naomi_state.h"
 #ifdef CVS2_NETPLAY
 #include "netplay.h"
+#include "lobby.h"
+#include "net_opts.h"
+#include "net_stats.h"
 #include "netmenu_sdl.h"
 #endif
 #ifdef CVS2_OSC
@@ -849,6 +852,57 @@ static void times_update(void) {
     SDL_UpdateTexture(times_tex, NULL, text, TIMES_W * 4);
 }
 
+#ifdef CVS2_NETPLAY
+/* A match's names, ping, frames rolled back and delay (net_stats.c), drawn as large as the window needs, so the small
+   letters stay sharp */
+enum { STATS_MOST = 6 };
+static SDL_Texture* stats_tex;
+static int stats_now;       /* the frame shown is the match's, not a page */
+static Uint64 stats_next;   /* when the numbers are next read */
+
+static int stats_scale(void) {
+    int k = 2;
+#ifdef CVS2_SDL3
+    SDL_FRect r;
+    if (SDL_GetRenderLogicalPresentationRect(renderer, &r)) {
+        float by = r.w / RD_WIDTH > r.h / RD_HEIGHT ? r.w / RD_WIDTH : r.h / RD_HEIGHT;
+        k = (int)SDL_ceilf(by - 0.01f);
+    }
+#endif
+    return k < 1 ? 1 : k > STATS_MOST ? STATS_MOST : k;
+}
+
+static void stats_draw(void) {
+    static uint32_t px[STATS_W * STATS_H * STATS_MOST * STATS_MOST];
+    static int made;
+    int k = stats_scale(), fresh = 0;
+    if (!stats_now || !net_stats_shown()) {
+        return;
+    }
+    if (stats_tex != NULL && k != made) {
+        SDL_DestroyTexture(stats_tex);
+        stats_tex = NULL;
+    }
+    if (stats_tex == NULL) {
+        stats_tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, STATS_W * k,
+                                      STATS_H * k);
+        if (stats_tex == NULL) {
+            return;
+        }
+        SDL_SetTextureBlendMode(stats_tex, SDL_BLENDMODE_BLEND);
+        made = k, fresh = 1;
+    }
+    if (fresh || SDL_GetTicks() >= stats_next) {
+        stats_next = SDL_GetTicks() + 500;   /* twice a second, so the numbers can be read */
+        if (net_stats_read() || fresh) {
+            net_stats_paint(px, k, STATS_GAP);
+            SDL_UpdateTexture(stats_tex, NULL, px, STATS_W * k * 4);
+        }
+    }
+    render_at(renderer, stats_tex, STATS_X, 0, STATS_W, STATS_H);
+}
+#endif
+
 #ifdef CVS2_SDL3
 /* the game's picture as the window shows it, at r in the window's pixels, each of the 640 by 480 the average of the
    window's pixels whose centres are in it, saved as window_shot */
@@ -987,9 +1041,11 @@ static void draw_borders(const SDL_FRect* r) {
 /* in netplay a late frame isn't shown, so that it doesn't wait for the vsync: the time a stall cost is made up,
    and the side that fell behind catches up. Every fourth late frame in a row is shown all the same, so that a long
    catch-up doesn't freeze the picture */
+static int page_now;    /* a page of the front's own (page_show): drawn once, so never left out */
+
 static int shown_now(int late) {
     static int unshown;
-    if (!late || !netting() || holds_only() || unshown >= 3) {
+    if (page_now || !late || !netting() || holds_only() || unshown >= 3) {
         unshown = 0;
         return 1;
     }
@@ -1016,6 +1072,9 @@ static void show_over(SDL_Texture* t, SDL_Texture* over) {
 #else
     (void)over;
     SDL_RenderTexture(renderer, t, NULL, NULL);
+#endif
+#ifdef CVS2_NETPLAY
+    stats_draw();
 #endif
     if (times_on && times_tex != NULL) {
         render_at(renderer, times_tex, 4, 4, TIMES_W, TIMES_H);
@@ -1138,7 +1197,13 @@ void host_present(void) {
     if (times_on) {
         times_update();
     }
+#ifdef CVS2_NETPLAY
+    stats_now = 1;
     show(t);
+    stats_now = 0;
+#else
+    show(t);
+#endif
     present_ticks += SDL_GetPerformanceCounter() - start;
     diag_at(DIAG_GAME);
 }
@@ -1238,9 +1303,11 @@ static int open_gl(void) {
 
 /* rd_gpu.c's state starts again with the other program */
 static void gpu_restart(int stop) {
-    if (!gpu) {
+    static int stopped;
+    if (!gpu || stop == stopped) {
         return;
     }
+    stopped = stop;
     if (stop) {
         SDL_DestroyTexture(gpu_screen);
         gpu_screen = NULL;
@@ -1305,7 +1372,7 @@ int renderer_kind(void) {
 /* the renderer closed, with what it holds */
 static void close_renderer(void) {
 #ifdef CVS2_SDL3
-    SDL_Texture** own[] = { &times_tex, &screen, &gpu_screen, &print_tex, &border_tex, &layer };
+    SDL_Texture** own[] = { &times_tex, &stats_tex, &screen, &gpu_screen, &print_tex, &border_tex, &layer };
     size_t i;
     for (i = 0; i < sizeof own / sizeof own[0]; i++) {
         if (*own[i] != NULL) {
@@ -1546,6 +1613,13 @@ static int window_key(const SDL_Event* e) {
         return 1;
     }
     if (key_sym(e) == SDLK_F3) {
+#ifdef CVS2_NETPLAY
+        if (net_play()) {
+            net_opt_stats_turn(1);      /* a match's F3 is its names and connection */
+            stats_next = 0;
+            return 1;
+        }
+#endif
         times_on = !times_on;
         times_start = 0;
         return 1;
@@ -1955,7 +2029,9 @@ void sdl_stop(const char* text) {
 /* a front end's own screen (netplay's), at the game's size */
 void page_show(const uint32_t* pixels) {
     SDL_UpdateTexture(screen, NULL, pixels, RD_WIDTH * 4);
+    page_now = 1;
     show(screen);
+    page_now = 0;
 }
 
 int page_window_event(const SDL_Event* e) {
@@ -2012,6 +2088,78 @@ static void not_started(void) {
                                       : "The game could not start. With console = yes in cvs2.cfg, the console says why.");
 }
 
+/* what the game's layers hold outside them let go, before a restart clears them */
+static void layers_stop(void) {
+    gpu_restart(1);
+    rd_soft_quit();
+    sdl_save_flush();
+}
+
+/* the game stopped, its layers as they were when the program started */
+static void game_stop(void) {
+    layers_stop();
+    host_restart();
+}
+
+/* and started again, or the other version; 0 when it couldn't, the player told */
+static int game_again(int switching) {
+    int netplay = 0;
+#ifdef CVS2_NETPLAY
+    netplay = net_play();
+#endif
+    if (switching ? !switch_game() : !start_game()) {
+        not_started();
+        return 0;
+    }
+    gpu_restart(0);
+    if (!netplay) {
+        if (frame_rate > 0 && config_rate() != frame_rate) {
+            pacing_changed();   /* the other version's own rate, or a match's */
+        }
+        SDL_SetWindowTitle(window, game_title());
+    }
+    rd_quality(config_get("render"));   /* reset by the stop */
+    rd_begin_frame();
+    frames_idle();
+    return 1;
+}
+
+#ifdef CVS2_NETPLAY
+/* the match over, left or not begun: the game alone again, with the lobby over it when the match was the lobby's. 0
+   when the program can't go on */
+static int session_end(void) {
+    char left[40] = "";
+    int lobby;
+    if (net_left_lobby()) {
+        snprintf(left, sizeof left, "%s left the match", lobby_meet_name());
+    }
+    lobby = net_end();
+    net_ui = 0, net_debt = 0, pace_slow = 0;
+    game_stop();
+    if (!game_again(0)) {
+        return 0;
+    }
+    if (lobby) {
+        menu_open_lobby();
+        lobby_say(left);
+    }
+    return 1;
+}
+
+/* the match a screen asked for: the other side found and the game started again with it, all in this window */
+static int session_begin(void) {
+    menu_shut();
+    paused = 0;
+    sdl_audio_turn(1);
+    game_stop();
+    net_ui = 1;
+    if (net_begin(window)) {
+        return game_again(0);
+    }
+    return !net_quit_asked() && session_end();
+}
+#endif
+
 void host_out_of_memory(const char* what, size_t bytes) {
     char text[200];
     snprintf(text, sizeof text, "Out of memory: %s of %lu bytes failed.", what, (unsigned long)bytes);
@@ -2029,6 +2177,9 @@ static void SDLCALL sdl_said(void* data, int category, SDL_LogPriority priority,
 
 int main(int argc, char** argv) {
     int quit = 0;
+#ifdef CVS2_NETPLAY
+    int leave = 0;
+#endif
     long frames_left = getenv("CVS2_FRAMES") ? atol(getenv("CVS2_FRAMES")) : -1;
 
 #ifdef CVS2_NETPLAY
@@ -2116,14 +2267,14 @@ int main(int argc, char** argv) {
         if (!net_ui || net_quit_asked()) {
             return 1;
         }
-        net_relaunch(NULL, NULL);   /* given up, or refused: back to the game */
-        if (gpu || glr) {
-            close_renderer();
+        /* given up, or refused: the game alone */
+        net_end();
+        net_ui = 0;
+        game_stop();
+        if (!game_again(0)) {
+            return 1;
         }
-        SDL_Quit();
-        net_relaunch_go(argv);
-        return 0;
-    }
+    } else
 #endif
     if (!start_game()) {
         not_started();
@@ -2167,7 +2318,8 @@ int main(int argc, char** argv) {
             if (e.type == SDL_EVENT_QUIT || (e.type == SDL_EVENT_KEY_DOWN && key_sym(&e) == SDLK_ESCAPE)) {
 #ifdef CVS2_NETPLAY
                 if (e.type != SDL_EVENT_QUIT && net_ui && net_play()) {
-                    net_relaunch(NULL, NULL);   /* leaves the session for the game */
+                    leave = 1;      /* the match, for the game */
+                    continue;
                 }
 #endif
                 quit = 1;
@@ -2187,6 +2339,25 @@ int main(int argc, char** argv) {
             /* a newer release: UPDATE NOW, LATER or DON'T REMIND ME; CVS2_UPDATE_NOW=1 (tests) picks the first */
             menu_open_update(getenv("CVS2_UPDATE_NOW") != NULL && atoi(getenv("CVS2_UPDATE_NOW")) != 0);
         }
+#ifdef CVS2_NETPLAY
+        if (!test_run && !net_on() && lobby_state() != LOBBY_OFF) {
+            lobby_tick((double)SDL_GetTicks());
+            if (lobby_asked() != NULL && !menu_active()) {
+                menu_open_lobby();
+            }
+            if (lobby_state() == LOBBY_MATCHED) {
+                net_ask(NULL, NULL);
+            }
+        } else if (net_on() && lobby_state() == LOBBY_MATCHED) {
+            lobby_tick((double)SDL_GetTicks());     /* what the others do, for the lobby afterwards */
+        }
+        if (leave || net_asked()) {
+            int ok = leave ? session_end() : session_begin();
+            leave = 0;
+            quit |= !ok;
+            continue;
+        }
+#endif
         if (update_status(NULL, NULL) == UPDATE_READY) {
             quit = 1;   /* the new one is in: this one closes as ever, saves and all, then starts it */
             continue;
@@ -2222,21 +2393,15 @@ int main(int argc, char** argv) {
         if (switch_req || restart_req) {
             int switching = switch_req;
             switch_req = restart_req = 0;
-            gpu_restart(1);
-            sdl_save_flush();
-            if (switching ? !switch_game() : (host_restart(), !start_game())) {
-                not_started();
+            if (switching) {
+                layers_stop();      /* switch_game stops the rest, when there is another version */
+            } else {
+                game_stop();
+            }
+            if (!game_again(switching)) {
                 quit = 1;
                 continue;
             }
-            gpu_restart(0);
-            if (frame_rate > 0 && config_rate() != frame_rate) {
-                pacing_changed();   /* the other version's own rate */
-            }
-            rd_quality(config_get("render"));   /* reset by the switch */
-            SDL_SetWindowTitle(window, game_title());
-            rd_begin_frame();
-            frames_idle();
         }
 #ifdef CVS2_NETPLAY
         if (net_on()) {
@@ -2299,9 +2464,12 @@ int main(int argc, char** argv) {
             pace_slow = net_fixed ? 0 : net_pace();
             if (net_over()) {
                 if (!test_run) {
-                    net_said(net_over_text(), net_ui);
+                    if (!net_left_lobby()) {
+                        net_said(net_over_text(), net_ui);
+                    }
                     if (net_ui && !net_quit_asked()) {
-                        net_relaunch(NULL, NULL);
+                        quit |= !session_end();
+                        continue;
                     }
                 }
                 quit = 1;
@@ -2328,9 +2496,7 @@ int main(int argc, char** argv) {
             if (naomi_jump() != NULL) {
                 const HOST_PROGRAM* next = naomi_jump();
                 host_log("frame %u: %s", presented, next->test ? "the test program" : "the game again");
-                gpu_restart(1);
-                sdl_save_flush();
-                host_restart();
+                game_stop();
                 gpu_restart(0);
                 rd_quality(config_get("render"));
                 rd_begin_frame();
@@ -2390,8 +2556,5 @@ int main(int argc, char** argv) {
     }
     SDL_Quit();
     update_relaunch(argv);
-#ifdef CVS2_NETPLAY
-    net_relaunch_go(argv);
-#endif
     return 0;
 }

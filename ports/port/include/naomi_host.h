@@ -57,12 +57,18 @@ typedef struct {
     int16_t max_timer, orig_combo_timer;    /* MAX's frames left (S, N, K), the A groove's Original Combo's */
     int8_t be_flag, pl_type, groove_no, groove_type, cpu_flag, round_win_cnt, guard_point;
     uint8_t stun_point, stun_max, ko_flag;
+    uint8_t combo_most;                     /* the hits of the round's longest combo */
+    int8_t team_no, team_cnt;               /* the member fighting, 0 the first, of how many */
+    int8_t team_type[4], team_ratio[4];     /* the members in the order they fight, and their ratios (1 to 4) */
 } HOST_FIGHTER;
 
 typedef struct {
     HOST_FIGHTER pl[2];
     int16_t round_time;
     int8_t round_no, round_over, time_over, winner, round_result, battle_type;
+    int8_t versus;                          /* two people's fight */
+    int8_t decided, game_won;               /* the round's winner is known; the sides that won the game with it, a bit each */
+    int8_t finish;                          /* the finishing blow's effect: 0 none, from 2 a super's */
 } HOST_FIGHT;
 
 /* port/game/program.c: the arcade's game (arc) and test program (test), the Dreamcast's program (dc) */
@@ -343,6 +349,7 @@ int game_discs(void);                     /* the arcade discs found, as naomi_ro
 enum { GAME_0007A, GAME_0008, GAME_DC, GAME_DC_EN, GAMES };
 int game_offer(void);                     /* the host's: the game this side would play */
 int game_take(int game);                  /* the joining side's: 0 when its data isn't here */
+void game_put_back(void);                 /* after the match: this side's own again */
 uint64_t game_data_id(void);              /* the running game's data, the same where the data is the same */
 /* memory the caller can do without: NULL when there is none. On the 3DS any other allocation that fails stops
    the program with host_out_of_memory. */

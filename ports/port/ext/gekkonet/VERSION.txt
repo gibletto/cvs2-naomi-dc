@@ -30,4 +30,7 @@ compression.h, session/game_session.h):
 - gekko_newest_input: the newest frame a remote player's inputs are in for, read only (the port counts short stops
   in the other side's input with it).
 - include/private/gekko_types.h: the 32-bit types are int and unsigned int, which newlib's int32_t (long) isn't.
+- Inputs carry the sender's newest ack, and an ack goes in a packet of its own only when no inputs have left for 34 ms
+  (nearly every input packet had an ack packet beside it). Inputs already sent go again only after the retry interval,
+  not at each ack for a part of them.
 Built with NDEBUG, so an unknown message type is dropped rather than stopping the game.

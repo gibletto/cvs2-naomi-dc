@@ -187,6 +187,13 @@ for the MiSTer. `games/cvs2/logs/wrapper.log` says `spd_quirk=N` when it's on.
 Two players over a LAN or the internet, against another MiSTer or a PC on the same release. Press F12, then go to
 the Netplay page:
 
+- **Play online:** opens the lobby on the game's own screen, where you find someone to play. The first time, scan the QR
+  code with your phone and sign in. Move with the stick; button 1 or Start chooses and button 2 goes back. You can host a
+  game and keep playing while you wait. **Connection** is on Relay, which keeps your IP address from the other player.
+  If the relay is ever off, it asks you both before playing directly. Finished games are listed on the lobby's website,
+  with your name only if you chose that when you signed up.
+  To leave a match, hold Start and Coin, or use this page.
+- **On screen:** what a match from the lobby shows at the top: nothing, names, names and ping, or all.
 - **Host a game:** the game restarts and waits (UDP port 7000), and the page shows a code to give the other player.
 - **Join on this network:** joins the first game hosted on your network.
 - **Join with a code:** enter the host's code, one character at a time.

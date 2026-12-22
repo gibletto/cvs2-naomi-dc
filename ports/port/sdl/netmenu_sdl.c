@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "sdl_front.h"
+#include "input_sdl.h"
 
 #include "naomi_host.h"
 #include "net_play.h"
@@ -16,6 +17,9 @@
 #include "menu_font.h"
 #include "menu_look.h"
 #include "netmenu_sdl.h"
+#include "lobby.h"
+#include "lobby_view.h"
+#include "net_opts.h"
 
 enum { SCALE = 2, CW = 6 * SCALE, CH = 16, LEFT = 32, TOP = 16, FIELD = 40 };     /* the F1 menu's lines */
 
@@ -196,32 +200,9 @@ static void field_draw(const FIELD_TEXT* f, int line, uint32_t color, int cursor
 
 /* ---- the F1 menu's NETPLAY tab ---- */
 
-enum { ROW_HOST, ROW_LAN, ROW_JOIN, ROW_MODE, ROW_DELAY, ROWS };
+enum { ROW_LOBBY, ROW_HOST, ROW_LAN, ROW_JOIN, ROW_MODE, ROW_DELAY, ROW_STATS, ROWS };
 
-/* net_mode: rollback or delay (no rollback); net_delay: one of DELAYS */
-static int mode_delay(void) {
-    return config_get("net_mode") != NULL && strcmp(config_get("net_mode"), "delay") == 0;
-}
-
-static const char* const DELAYS[] = { "auto", "auto_delay", "auto_rollback", "0", "1", "2", "3", "4", "5", "6" };
-enum { DELAY_CHOICES = sizeof DELAYS / sizeof DELAYS[0] };
-
-static int delay_now(void) {
-    const char* d = config_get("net_delay");
-    int i;
-    for (i = 0; d != NULL && i < DELAY_CHOICES; i++) {
-        if (strcmp(d, DELAYS[i]) == 0) {
-            return i;
-        }
-    }
-    return 0;
-}
-
-static void delay_turn(int way) {
-    config_set("net_delay", DELAYS[(delay_now() + way + DELAY_CHOICES) % DELAY_CHOICES]);
-}
-
-static const int lines[ROWS] = { 3, 4, 5, 9, 10 };     /* each row's line; the code's field on the line after JOIN's */
+static const int lines[ROWS] = { 3, 4, 5, 6, 10, 11, 12 };     /* each row's line; the code's field on the line after JOIN's */
 static int row;
 static FIELD_TEXT join;
 static char note[40];
@@ -271,7 +252,7 @@ static void start_join(void) {
     if (join.text[0] == 0) {
         snprintf(note, sizeof note, "PASTE OR TYPE A CODE");
     } else if (joinable(join.text)) {
-        net_relaunch("--join", join.text);
+        net_ask("--join", join.text);
     } else {
         snprintf(note, sizeof note, "NOT A CODE OR IP:PORT");
     }
@@ -284,7 +265,7 @@ static void start_host(void) {
         sscanf(config_get("net_port"), "%d", &p);
     }
     snprintf(port, sizeof port, "%d", p > 0 && p < 65536 ? p : 7000);
-    net_relaunch("--host", port);
+    net_ask("--host", port);
 }
 
 static void act(int up, int down, int left, int right, int enter, int back) {
@@ -305,16 +286,20 @@ static void act(int up, int down, int left, int right, int enter, int back) {
     } else if (up || down) {
         row = (row + (up ? ROWS - 1 : 1)) % ROWS;
         note[0] = 0;
+    } else if (enter && row == ROW_LOBBY) {
+        netmenu_open_lobby(0);
     } else if (enter && row == ROW_HOST) {
         start_host();
     } else if (enter && row == ROW_LAN) {
-        net_relaunch("--join", "lan");
+        net_ask("--join", "lan");
     } else if (enter && row == ROW_JOIN) {
         start_join();
     } else if ((left || right || enter) && row == ROW_MODE) {
-        config_set("net_mode", mode_delay() ? "rollback" : "delay");
+        net_opt_mode_turn();
     } else if ((left || right || enter) && row == ROW_DELAY) {
-        delay_turn(left ? -1 : 1);
+        net_opt_delay_turn(left ? -1 : 1);
+    } else if ((left || right || enter) && row == ROW_STATS) {
+        net_opt_stats_turn(left ? -1 : 1);
     }
 }
 
@@ -331,13 +316,12 @@ static void value_at(int line, const char* v, int chosen) {
 
 /* under the F1 menu's tab bar, on its backing, with lh its line height; foot: the help's last line */
 void netmenu_draw(uint32_t* frame, int w, int h, int lh, int foot) {
-    static const char* const names[ROWS] = { "HOST", "JOIN ON THIS NETWORK", "JOIN WITH CODE OR IP", "MODE",
-                                             "INPUT DELAY" };
-    char value[32], hint[48];
-    int i, d;
+    static const char* const names[ROWS] = { "PLAY ONLINE", "HOST", "JOIN ON THIS NETWORK", "JOIN WITH CODE OR IP", "MODE",
+                                             "INPUT DELAY", "SHOW STATS" };
+    int i;
     dst = frame, dst_w = w, dst_h = h, line_h = lh;
     look_box(dst, w, h, LEFT - 10, line_mid(2), w - 10, line_mid(lines[ROW_JOIN] + 2), LOOK_NETPLAY, "PLAY");
-    look_box(dst, w, h, LEFT - 10, line_mid(8), w - 10, line_mid(lines[ROW_DELAY] + 1), LOOK_NETPLAY, "OPTIONS");
+    look_box(dst, w, h, LEFT - 10, line_mid(9), w - 10, line_mid(lines[ROW_STATS] + 1), LOOK_NETPLAY, "OPTIONS");
     for (i = 0; i < ROWS; i++) {
         if (i == row && !menu_news_chosen()) {
             look_fill(dst, w, h, LEFT - 6, TOP + lines[i] * line_h - 2, w - 14,
@@ -348,35 +332,28 @@ void netmenu_draw(uint32_t* frame, int w, int h, int lh, int foot) {
         text_at(1, lines[i], names[i], i == row && !menu_news_chosen() ? LOOK_VALUE : LOOK_LABEL);
     }
     field_draw(&join, lines[ROW_JOIN] + 1, row == ROW_JOIN ? LOOK_PICK : LOOK_WORD, row == ROW_JOIN);
-    value_at(lines[ROW_MODE], mode_delay() ? "NO ROLLBACK" : "ROLLBACK", row == ROW_MODE);
-    d = delay_now();
-    snprintf(value, sizeof value, d == 0 ? "AUTO" : d == 1 ? "AUTO (PREFER DELAY)" : d == 2 ? "AUTO (PREFER ROLLBACK)" : "%s",
-             DELAYS[d]);
-    value_at(lines[ROW_DELAY], value, row == ROW_DELAY);
+    value_at(lines[ROW_MODE], net_opt_mode(), row == ROW_MODE);
+    value_at(lines[ROW_DELAY], net_opt_delay(), row == ROW_DELAY);
+    value_at(lines[ROW_STATS], net_opt_stats_name(), row == ROW_STATS);
     if (note[0] != 0) {
-        text_at(1, 12, note, LOOK_WARN);
+        text_at(1, 14, note, LOOK_WARN);
     }
     if (netmenu_editing()) {
         look_hint(dst, w, h, LEFT, TOP + (foot - 1) * line_h, "UP/DOWN LETTER   LEFT/RIGHT MOVE", SCALE);
         look_hint(dst, w, h, LEFT, TOP + foot * line_h, "A JOIN   B DONE", SCALE);
         return;
     }
-    if (row == ROW_JOIN) {
+    if (row == ROW_LOBBY) {
+        text_at(0, foot - 4, "FIND SOMEONE TO PLAY", LOOK_WORD);
+    } else if (row == ROW_JOIN) {
         text_at(0, foot - 4, "TYPE OR CTRL+V   A ON A PAD EDITS", LOOK_WORD);
     } else if (row == ROW_MODE) {
-        text_at(0, foot - 5, "NO ROLLBACK: EACH FRAME WAITS FOR THE", LOOK_WORD);
-        text_at(0, foot - 4, "OTHER SIDE. FOR A WIRED LAN. IF EITHER", LOOK_WORD);
-        text_at(0, foot - 3, "SIDE PICKS IT, BOTH PLAY IT", LOOK_WORD);
-    } else if (row == ROW_DELAY && mode_delay()) {
-        text_at(0, foot - 4, "NO ROLLBACK: BOTH SIDES PLAY THE", LOOK_WORD);
-        text_at(0, foot - 3, "LONGER OF THE TWO DELAYS", LOOK_WORD);
-    } else if (row == ROW_DELAY && d == 0) {
-        text_at(0, foot - 4, "SET FROM THE PING BEFORE EACH ROUND", LOOK_WORD);
+        text_at(0, foot - 4, net_opt_mode_help(), LOOK_WORD);
     } else if (row == ROW_DELAY) {
-        snprintf(hint, sizeof hint, "ALWAYS %s FRAMES (ABOUT %d MS).", DELAYS[d], atoi(DELAYS[d]) * 17);
-        text_at(0, foot - 4, d == 1 ? "MORE DELAY, FEWER CORRECTIONS." : d == 2 ? "LESS DELAY, MORE CORRECTIONS." : hint,
-                LOOK_WORD);
-        text_at(0, foot - 3, "ONLY CHANGES YOUR SIDE, NOT THEIRS", LOOK_WORD);
+        text_at(0, foot - 4, net_opt_delay_help(), LOOK_WORD);
+    } else if (row == ROW_STATS) {
+        text_at(0, foot - 4, "NAMES, PING, ROLLBACK (R) AND DELAY (D)", LOOK_WORD);
+        text_at(0, foot - 3, "AT THE TOP OF THE SCREEN IN A MATCH", LOOK_WORD);
     }
     look_hint(dst, w, h, LEFT, TOP + (foot - 1) * line_h, "UP/DOWN CHOOSE  LEFT/RIGHT CHANGE  TAB/LB/RB PAGE", SCALE);
     look_hint(dst, w, h, LEFT, TOP + foot * line_h,
@@ -408,8 +385,130 @@ void netmenu_mouse(int click, int line, int col) {
     }
 }
 
+/* ---- the online lobby (lobby_view.c), over the whole menu ---- */
+
+static int in_lobby, left_lobby, from_game;
+static char join_note[40];      /* the connecting screen's */
+
+void netmenu_open_lobby(int game) {
+    in_lobby = 1, from_game = game;
+    lobby_view_open();
+}
+
+void netmenu_close(void) {
+    in_lobby = left_lobby = 0, join.editing = 0, note[0] = 0;
+    join_note[0] = 0;
+}
+
+int netmenu_in_lobby(void) {
+    return in_lobby;
+}
+
+int netmenu_left(void) {
+    int left = left_lobby;
+    left_lobby = 0;
+    return left;
+}
+
+static void lobby_do(int up, int down, int left, int right, int ok, int back) {
+    if (ok && lobby_state() == LOBBY_CODE && lobby_asked() == NULL) {
+        SDL_OpenURL(lobby_link(0));
+        return;
+    }
+    if (!lobby_view_act(up, down, left, right, ok, back)) {
+        in_lobby = 0;
+        left_lobby = from_game || lobby_hosting();      /* on with the game */
+    }
+}
+
+/* the players' own buttons that this event presses, for a private lobby's combo */
+static uint32_t pressed(const SDL_Event* e) {
+    static uint32_t axes[2];
+    uint32_t bits = 0, held;
+    int pl, a, i;
+    for (pl = 0; pl < 2; pl++) {
+        for (a = held = 0; a < ACTIONS; a++) {
+            for (i = 0; i < MAX_BINDINGS && bindings[pl][a][i].type != BIND_NONE; i++) {
+                const BINDING* b = &bindings[pl][a][i];
+                if ((b->type == BIND_KEY && e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat && b->code == (int)key_scancode(e)) ||
+                    (b->type == BIND_BUTTON && e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && b->code == (int)e->gbutton.button &&
+                     input_pad_player(e->gbutton.which) == pl)) {
+                    bits |= input_actions[a].bit;
+                } else if (b->type == BIND_AXIS && input_held(pl, b)) {
+                    held |= input_actions[a].bit;
+                }
+            }
+        }
+        if (e->type == SDL_EVENT_GAMEPAD_AXIS_MOTION) {
+            bits |= held & ~axes[pl];
+            axes[pl] = held;
+        }
+    }
+    return bits;
+}
+
+static void lobby_event(const SDL_Event* e) {
+    uint32_t p = pressed(e);
+    if (e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat && key_sym(e) == SDLK_V && (key_mods(e) & SDL_KMOD_CTRL) != 0) {
+        char* text = SDL_GetClipboardText();
+        lobby_view_paste(text != NULL ? text : "");
+        SDL_free(text);
+        return;
+    }
+    if (lobby_view_moves()) {
+        SDL_Scancode k = e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat ? key_scancode(e) : SDL_SCANCODE_UNKNOWN;
+        if (k == SDL_SCANCODE_ESCAPE || k == SDL_SCANCODE_F1) {
+            lobby_do(0, 0, 0, 0, 0, 1);
+        } else if (k == SDL_SCANCODE_BACKSPACE || p != 0) {
+            lobby_view_move(k == SDL_SCANCODE_BACKSPACE ? JVS_START : p);
+        }
+        return;
+    }
+    if (e->type == SDL_EVENT_KEY_DOWN) {
+        SDL_Scancode k = key_scancode(e);
+        int fresh = !e->key.repeat, ctrl = (key_mods(e) & SDL_KMOD_CTRL) != 0;
+        SDL_Keycode c = key_sym(e);
+        if (ctrl && c == SDLK_C && lobby_room()[0] != 0) {
+            SDL_SetClipboardText(lobby_view_copy());
+            lobby_say("Code and combo copied");
+            return;
+        }
+        if (lobby_view_typing() && !ctrl && ((c >= SDLK_A && c <= SDLK_Z) || c == SDLK_BACKSPACE)) {
+            lobby_view_type(c == SDLK_BACKSPACE ? 8 : (int)c);
+            return;
+        }
+        lobby_do(k == SDL_SCANCODE_UP, k == SDL_SCANCODE_DOWN, k == SDL_SCANCODE_LEFT, k == SDL_SCANCODE_RIGHT,
+                 (k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_KP_ENTER) && fresh,
+                 (k == SDL_SCANCODE_ESCAPE || k == SDL_SCANCODE_F1) && fresh);
+    } else if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+        int b = e->gbutton.button;
+        lobby_do(b == SDL_GAMEPAD_BUTTON_DPAD_UP, b == SDL_GAMEPAD_BUTTON_DPAD_DOWN, b == SDL_GAMEPAD_BUTTON_DPAD_LEFT,
+                 b == SDL_GAMEPAD_BUTTON_DPAD_RIGHT, b == SDL_GAMEPAD_BUTTON_SOUTH, b == SDL_GAMEPAD_BUTTON_EAST);
+    } else if (e->type == SDL_EVENT_GAMEPAD_AXIS_MOTION &&
+               (e->gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX || e->gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY)) {
+        int way = e->gaxis.value > 24000 ? 1 : e->gaxis.value < -24000 ? -1 : 0;
+        int y = e->gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY;
+        if (way != nav_axis[y] && way != 0) {
+            lobby_do(y && way < 0, y && way > 0, !y && way < 0, !y && way > 0, 0, 0);
+        }
+        nav_axis[y] = way;
+    }
+}
+
+void netmenu_lobby_mouse(int click, int x, int y) {
+    if (click == SDL_BUTTON_RIGHT) {
+        lobby_do(0, 0, 0, 0, 0, 1);
+    } else if (lobby_view_point(x, y) && click == SDL_BUTTON_LEFT) {
+        lobby_do(0, 0, 0, 0, 1, 0);
+    }
+}
+
 /* the tab's keys and buttons: the menu keeps its page keys and ESC/B, but while netmenu_editing() */
 int netmenu_event(const SDL_Event* e) {
+    if (in_lobby) {
+        lobby_event(e);
+        return e->type != SDL_EVENT_QUIT;
+    }
     if (e->type == SDL_EVENT_KEY_DOWN) {
         SDL_Scancode k = key_scancode(e);
         int enter = (k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_KP_ENTER) && !e->key.repeat;
@@ -446,11 +545,27 @@ int netmenu_event(const SDL_Event* e) {
 /* ---- while connecting ---- */
 
 static FIELD_TEXT theirs;      /* the host's: the other side's code, when its router keeps their hello out */
-static char lobby_note[40];
 
 void netmenu_lobby_draw(uint32_t* frame, int w, int h) {
     int y = 4;
+    if (lobby_meet_asks()) {
+        lobby_view_ask_draw(frame, w, h);
+        return;
+    }
     begin(frame, w, h);
+    if (lobby_meeting()) {
+        text_at(0, 2, "PLAYING", WHITE);
+        text_at(8, 2, lobby_meet_name(), YELLOW);
+        text_at(0, 4, "CONNECTING...", WHITE);
+        if (net_waited()) {
+            text_at(0, 7, "STILL TRYING. SOME ROUTERS BLOCK THIS.", GREY);
+        }
+        if (net_other_version()) {
+            text_at(0, 10, "BOTH NEED THE SAME RELEASE.", YELLOW);
+        }
+        text_at(0, 25, "ESC/B CANCEL", GREY);
+        return;
+    }
     text_at(0, 2, net_doing(), WHITE);
     if (net_hosting()) {
         text_at(0, y++, "YOUR CODE", WHITE);
@@ -469,8 +584,8 @@ void netmenu_lobby_draw(uint32_t* frame, int w, int h) {
         text_at(0, y++, "YOUR CODE, IF THE HOST ASKS", WHITE);
         text_at(2, y++, net_code(), YELLOW);
     }
-    if (lobby_note[0] != 0) {
-        text_at(0, y + 1, lobby_note, YELLOW);
+    if (join_note[0] != 0) {
+        text_at(0, y + 1, join_note, YELLOW);
     }
     if (net_other_version()) {
         text_at(0, y + 3, net_hosting() ? "A PLAYER HERE HAS ANOTHER VERSION." : "A GAME HERE RUNS ANOTHER VERSION.",
@@ -491,17 +606,33 @@ void netmenu_lobby_draw(uint32_t* frame, int w, int h) {
 static void copy_code(void) {
     if (net_code()[0] != 0) {
         SDL_SetClipboardText(net_code());
-        snprintf(lobby_note, sizeof lobby_note, "COPIED");
+        snprintf(join_note, sizeof join_note, "COPIED");
     }
 }
 
 static void open_way(void) {
     theirs.editing = 0;
-    snprintf(lobby_note, sizeof lobby_note, "%s", net_open_way(theirs.text) ? "LETTING THEM IN" : "NOT A CODE");
+    snprintf(join_note, sizeof join_note, "%s", net_open_way(theirs.text) ? "LETTING THEM IN" : "NOT A CODE");
 }
 
 int netmenu_lobby_event(const SDL_Event* e) {
     int theirs_too = net_hosting() && !net_relayed();
+    if (lobby_meet_asks()) {
+        if (e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat) {
+            SDL_Keycode k = key_sym(e);
+            return lobby_view_ask_act(k == SDLK_UP || k == SDLK_DOWN, k == SDLK_RETURN || k == SDLK_KP_ENTER, k == SDLK_ESCAPE);
+        }
+        if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+            int b = e->gbutton.button;
+            return lobby_view_ask_act(b == SDL_GAMEPAD_BUTTON_DPAD_UP || b == SDL_GAMEPAD_BUTTON_DPAD_DOWN,
+                                      b == SDL_GAMEPAD_BUTTON_SOUTH, b == SDL_GAMEPAD_BUTTON_EAST);
+        }
+        return 1;
+    }
+    if (lobby_meeting()) {
+        return !(e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat && key_sym(e) == SDLK_ESCAPE) &&
+               !(e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e->gbutton.button == SDL_GAMEPAD_BUTTON_EAST);
+    }
     if (e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat) {
         SDL_Keycode k = key_sym(e);
         if (k == SDLK_ESCAPE) {
@@ -519,7 +650,7 @@ int netmenu_lobby_event(const SDL_Event* e) {
                 theirs.cursor = (theirs.cursor + (k == SDLK_LEFT ? 17 : 1)) % 18;
             }
         } else if (theirs_too && field_key(&theirs, e)) {
-            lobby_note[0] = 0;
+            join_note[0] = 0;
             if (k == SDLK_V && (key_mods(e) & SDL_KMOD_CTRL) != 0 && theirs.text[0] != 0) {
                 open_way();     /* pasted: let them in at once */
             }
@@ -553,7 +684,7 @@ int netmenu_lobby_event(const SDL_Event* e) {
 void netmenu_said_draw(uint32_t* frame, int w, int h, const char* text, int back) {
     begin(frame, w, h);
     wrapped(2, text, WHITE);
-    text_at(0, 25, back ? "ENTER/A BACK TO THE GAME" : "ENTER/A OK", GREY);
+    text_at(0, 25, lobby_meeting() ? "ENTER/A BACK TO THE LOBBY" : back ? "ENTER/A BACK TO THE GAME" : "ENTER/A OK", GREY);
 }
 
 int netmenu_said_event(const SDL_Event* e) {

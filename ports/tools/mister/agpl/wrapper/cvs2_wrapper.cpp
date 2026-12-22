@@ -480,6 +480,15 @@ void split_said(const char *s, char *first, char *second)
 	snprintf(second, 32, "%.27s", s + cut + (s[cut] == ' '));
 }
 
+int set_value(int which);
+void set_ask(int which, int value);
+
+// the online lobby is the game's own screen; its matches run in the same game, so g_net stays NET_NONE
+bool lobby_match() { return g_net == NET_NONE && g_joy && (g_joy->set_state & CVS2_SETS_LOBBY) && set_value(CVS2_SET_LOBBY); }
+
+enum { NROW_NONE, NROW_LOBBY, NROW_HOST, NROW_LAN, NROW_CODE, NROW_MODE, NROW_DELAY, NROW_STATS };
+int g_net_row[16];       // what each line of the page is: an NROW_*
+
 int net_rows(char (*line)[32], int max, menu_page_t *page)
 {
 	int n = 0;
@@ -499,15 +508,34 @@ int net_rows(char (*line)[32], int max, menu_page_t *page)
 		strcpy(line[n++], " A: join   B: back");
 		return n;
 	}
-	if (g_net == NET_NONE)
+	if (g_net == NET_NONE && !lobby_match())
 	{
-		page->pick = 1 << 0 | 1 << 1 | 1 << 2 | 1 << 5 | 1 << 6;
+		auto pick = [&](int what) { g_net_row[n] = what; page->pick |= 1u << n; };
+		static const char *const kStats[] = { "None", "Names", "Names, ping", "All" };
+		bool lobby = g_joy && (g_joy->set_state & CVS2_SETS_LOBBY);
+		memset(g_net_row, 0, sizeof(g_net_row));
+		if (lobby)
+		{
+			pick(NROW_LOBBY);
+			strcpy(line[n++], " Play online (the lobby)");
+		}
+		pick(NROW_HOST);
 		strcpy(line[n++], " Host a game");
+		pick(NROW_LAN);
 		strcpy(line[n++], " Join on this network");
+		pick(NROW_CODE);
 		strcpy(line[n++], " Join with a code");
 		snprintf(line[n++], 32, "    %s", g_net_code);
 		line[n++][0] = 0;
+		if (lobby)
+		{
+			int v = set_value(CVS2_SET_NETSTATS);
+			pick(NROW_STATS);
+			put_line(line[n++], "On screen:", v >= 0 && v < 4 ? kStats[v] : "?");
+		}
+		pick(NROW_MODE);
 		put_line(line[n++], "Mode:", g_net_delay_based ? "No rollback" : "Rollback");
+		pick(NROW_DELAY);
 		strcpy(line[n++], " Input delay:");
 		snprintf(line[n++], 32, "    %s", kDelayNames[g_net_delay]);
 		line[n++][0] = 0;
@@ -603,9 +631,19 @@ int net_rows(char (*line)[32], int max, menu_page_t *page)
 		}
 	}
 	line[n++][0] = 0;
+	memset(g_net_row, 0, sizeof(g_net_row));
 	page->pick = 1u << n;
+	if (g_joy && (g_joy->set_state & CVS2_SETS_LOBBY) && (st & 0xFF) == CVS2_NET_PLAYING)
+	{
+		static const char *const kStats[] = { "None", "Names", "Names, ping", "All" };
+		int v = set_value(CVS2_SET_NETSTATS);
+		page->pick |= 1u << (n + 1);
+		g_net_row[n + 1] = NROW_STATS;
+		put_line(line[n + 1], "On screen:", v >= 0 && v < 4 ? kStats[v] : "?");
+	}
+	else line[n + 1][0] = 0;
 	strcpy(line[n++], (st & 0xFF) == CVS2_NET_PLAYING ? " Leave the game" : " Cancel");
-	return n;
+	return line[n][0] ? n + 1 : n;
 }
 
 int net_act(int row, int key)
@@ -628,18 +666,33 @@ int net_act(int row, int key)
 		}
 		return MENU_EXTRA_DRAW;
 	}
+	int what = row >= 0 && row < 16 ? g_net_row[row] : NROW_NONE;
+	if (what == NROW_STATS)
+	{
+		set_ask(CVS2_SET_NETSTATS, (set_value(CVS2_SET_NETSTATS) + (key == MENU_KEY_LEFT ? 3 : 1)) % 4);
+		return MENU_EXTRA_DRAW;
+	}
+	if (lobby_match())
+	{
+		if (key == MENU_KEY_SELECT) set_ask(CVS2_SET_LOBBY, 0);
+		return MENU_EXTRA_CLOSE;
+	}
 	if (g_net != NET_NONE)
 	{
 		net_restart(NET_NONE);
 		return MENU_EXTRA_DRAW;
 	}
-	switch (row)
+	switch (what)
 	{
-	case 0: if (key == MENU_KEY_SELECT) net_restart(NET_HOST); break;
-	case 1: if (key == MENU_KEY_SELECT) net_restart(NET_LAN); break;
-	case 2: if (key == MENU_KEY_SELECT) { g_net_editing = true; g_net_cursor = 0; } break;
-	case 5: g_net_delay_based = !g_net_delay_based; net_save(); break;
-	case 6:
+	case NROW_LOBBY:
+		if (key != MENU_KEY_SELECT) break;
+		set_ask(CVS2_SET_LOBBY, 1);
+		return MENU_EXTRA_CLOSE;
+	case NROW_HOST: if (key == MENU_KEY_SELECT) net_restart(NET_HOST); break;
+	case NROW_LAN: if (key == MENU_KEY_SELECT) net_restart(NET_LAN); break;
+	case NROW_CODE: if (key == MENU_KEY_SELECT) { g_net_editing = true; g_net_cursor = 0; } break;
+	case NROW_MODE: g_net_delay_based = !g_net_delay_based; net_save(); break;
+	case NROW_DELAY:
 		g_net_delay = (g_net_delay + (key == MENU_KEY_LEFT ? kDelayChoices - 1 : 1)) % kDelayChoices;
 		net_save();
 		break;
@@ -650,7 +703,17 @@ int net_act(int row, int key)
 // the page drawn again when the game's state or the ping moves
 int net_poll()
 {
-	if (g_net == NET_NONE || !g_joy) return MENU_EXTRA_STAY;
+	if (g_joy && (g_joy->set_state & CVS2_SETS_LOBBY))
+	{
+		static int was;
+		int now = lobby_match() * 16 + set_value(CVS2_SET_NETSTATS);
+		if (now != was)
+		{
+			was = now;
+			return MENU_EXTRA_DRAW;
+		}
+	}
+	if ((g_net == NET_NONE && !lobby_match()) || !g_joy) return MENU_EXTRA_STAY;
 	uint32_t st = g_joy->net_state, ping = g_joy->net_ping;
 	if (st == g_net_shown_state && ping == g_net_shown_ping && !strcmp((const char *)g_joy->net_code, g_net_shown_code))
 		return MENU_EXTRA_STAY;

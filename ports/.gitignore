@@ -13,3 +13,6 @@ eeprom.bin
 backup.bin
 vmu_save_*
 *.bmp
+# the lobby sign-in, and games it has not been sent
+lobby.key
+lobby.games

@@ -802,7 +802,7 @@ add_custom_target(cvs2_game_id DEPENDS ${GEN}/game_id.h)
 # cache_inv; the Dreamcast controllers and memory cards the game's VMS setting asks for are none (maple.c). With
 # CVS2_US the US disc's game too, the same modules with TARGET_US (and so CVS2_REV2, not TARGET_DC): both discs' test
 # program is the same, and goes back to the game that started it (naomi_game). The PSP has the Dreamcast's alone.
-# the fight's state for the OSC output and netplay's auto delay (its round set-ups), from each game program
+# the fight's state for the OSC output, netplay's auto delay (its round set-ups) and finished games, from each program
 set(FIGHT_LOCAL)
 set(FIGHT)
 if(CVS2_OSC OR CVS2_NETPLAY)
@@ -986,13 +986,22 @@ function(cvs2_executable TARGET)
     endif()
     if(CVS2_NETPLAY)
         set(NET_SOURCES ${PORT}/net/net_play.c ${PORT}/net/net_udp.c ${PORT}/net/net_code.c ${PORT}/net/net_relay.c
+            ${PORT}/net/lobby_relay.c
             ${PORT}/ext/monocypher/monocypher.c)
+        set(LOBBY_SOURCES ${PORT}/net/lobby.c ${PORT}/net/lobby_link.c ${PORT}/net/qr.c ${PORT}/net/net_opts.c
+            ${PORT}/net/net_stats.c ${PORT}/net/net_report.c ${PORT}/net/lobby_report.c
+            ${PORT}/sdl/lobby_view.c)
+        if(CVS2_VERSION)
+            set_source_files_properties(${PORT}/net/lobby.c PROPERTIES COMPILE_DEFINITIONS CVS2_VERSION_STR="${CVS2_VERSION}")
+        endif()
         if(CVS2_MISTER)
-            target_sources(${TARGET} PRIVATE ${PORT}/mister/mister_net.c ${NET_SOURCES})
+            target_sources(${TARGET} PRIVATE ${PORT}/mister/mister_net.c ${NET_SOURCES} ${LOBBY_SOURCES}
+                ${PORT}/mister/mister_lobby.c ${PORT}/sdl/menu_look.c)
         elseif(NINTENDO_3DS)
             target_sources(${TARGET} PRIVATE ${PORT}/ctr/ctr_net.c ${PORT}/ctr/ctr_netmenu.c ${NET_SOURCES})
         else()
-            target_sources(${TARGET} PRIVATE ${PORT}/sdl/netplay.c ${PORT}/sdl/netmenu_sdl.c ${NET_SOURCES})
+            target_sources(${TARGET} PRIVATE ${PORT}/sdl/netplay.c ${PORT}/sdl/netmenu_sdl.c ${NET_SOURCES}
+                ${LOBBY_SOURCES})
         endif()
         if(CVS2_NET_SAN)
             set_source_files_properties(${NET_SOURCES} ${PORT}/sdl/netplay.c PROPERTIES COMPILE_OPTIONS "${NET_SAN}")

@@ -187,6 +187,18 @@ install() {
 	fi
 }
 
+# is version $1 newer than release $2? A release candidate (1.0.0-rc1) comes just before its release
+newer() {
+	local a b i
+	IFS=. read -r -a a <<< "${1%%-*}"
+	IFS=. read -r -a b <<< "$2"
+	for i in 0 1 2 3; do
+		[ "$((10#0${a[i]:-0}))" -gt "$((10#0${b[i]:-0}))" ] && return 0
+		[ "$((10#0${a[i]:-0}))" -lt "$((10#0${b[i]:-0}))" ] && return 1
+	done
+	return 1
+}
+
 # the latest release's package from GitHub, over HTTPS with the certificates checked, then its SHA-256
 update() {
 	local get tag name have
@@ -200,6 +212,10 @@ update() {
 	have=$(cat "$GAME/VERSION" 2> /dev/null)
 	if [ "$have" = "$tag" ] && [ "${1:-}" != --force ]; then
 		say "$tag is the latest release, and it is installed already."
+		exit 0
+	fi
+	if echo "$have" | grep -qE '^[0-9]+(\.[0-9]+){1,3}(-rc[0-9]+)?$' && newer "$have" "$tag" && [ "${1:-}" != --force ]; then
+		say "$have is installed, which is newer than the latest release ($tag)."
 		exit 0
 	fi
 	say "Downloading $tag."

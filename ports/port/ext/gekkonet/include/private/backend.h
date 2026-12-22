@@ -83,6 +83,12 @@ namespace Gekko {
 
 		InputCache input_cache;
 
+        // the newest ack for this player's inputs, and whether it still has to be sent
+        Frame ack_frame = -1;
+        i8 ack_advantage = 0;
+        bool ack_due = false;
+        u64 ack_since = 0;
+
 		u64 last_input_send_time = 0;
 
 		u8 disconnect_msgs_left = 0;
@@ -242,6 +248,12 @@ namespace Gekko {
         void OnInputs(NetAddress& addr, NetPacket& pkt);
 
         void OnInputAck(NetAddress& addr, NetPacket& pkt);
+
+        void TakeAck(NetAddress& addr, Frame ack_frame, i8 remote_advantage);
+
+        void SendPendingAcks(GekkoNetAdapter* host);
+
+        void SendAckedInputs(Player* peer, GekkoNetAdapter* host, PacketType type, const InputMsg& msg);
 
         void OnSessionHealth(NetAddress& addr, NetPacket& pkt);
 

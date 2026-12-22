@@ -426,6 +426,7 @@ static int edge_owns(const RD_VTX* a, const RD_VTX* b, double sign) {
 #define MAX_BANDS ((RD_HEIGHT + BAND - 1) / BAND)
 
 struct WORKER {
+    RD_THREAD* thread;
     _Alignas(64) int index;     /* a cache line each */
     TEXCACHE tex;
     FRAG* frags;
@@ -2515,6 +2516,9 @@ static int worker_main(void* arg) {
     WORKER* w = arg;
     for (;;) {
         rd_sem_wait(w->go);
+        if (phase < 0) {
+            return 0;       /* rd_soft_quit */
+        }
         work(w);
         rd_sem_post(done);
     }
@@ -2546,7 +2550,7 @@ static void start_workers(void) {
         WORKER* w = &workers[i];
         w->index = i;
         w->go = SDL_CreateSemaphore(0);
-        if (w->go == NULL || SDL_CreateThread(worker_main, "render", w) == NULL) {
+        if (w->go == NULL || (w->thread = SDL_CreateThread(worker_main, "render", w)) == NULL) {
             break;
         }
         nworkers++;
@@ -2563,6 +2567,40 @@ static void run_phase(int p) {
     for (i = 1; i < nworkers; i++) {
         rd_sem_wait(done);
     }
+}
+
+/* the workers ended and all it holds let go, before a restart clears what points to them; the next frame starts them
+   again */
+void rd_soft_quit(void) {
+    int i;
+    phase = -1;
+    for (i = 1; i < nworkers; i++) {
+        rd_sem_post(workers[i].go);
+    }
+    for (i = 0; i < nworkers; i++) {
+        WORKER* w = &workers[i];
+        if (i > 0) {
+            SDL_WaitThread(w->thread, NULL);
+            SDL_DestroySemaphore(w->go);
+        }
+        free(w->frags);
+        free(w->win);
+        free(w->lb);
+        free(w->bin);
+        free(w->spans);
+        free(w->won);
+    }
+    if (nworkers > 0) {
+        SDL_DestroySemaphore(done);
+    }
+    memset(workers, 0, sizeof workers);
+    free(zbuf);
+    free(cbuf);
+    free(fhead);
+    free(setups);
+    free(tstate);
+    zbuf = NULL, cbuf = NULL, fhead = NULL, setups = NULL, tstate = NULL, done = NULL;
+    nworkers = maxsetups = 0;
 }
 
 static double now_ms(void) {

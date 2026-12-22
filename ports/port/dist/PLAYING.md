@@ -62,7 +62,8 @@ game's own window, so it works with a controller in Steam's Game Mode.
   - NETPLAY: host or join a game, and its mode and input delay (see [Netplay](#netplay)).
 - F2: the arcade's test button. It opens the arcade's own test menu (its settings, book-keeping and board tests),
   using player 1's controls. Pick EXIT to go back to the game.
-- F3: frame times.
+- F3: frame times. In a netplay match, it changes what shows at the top instead: nothing, names,
+  names and ping, or all.
 - P or Pause: pause, and press again to carry on. P only works if no control uses it. Not in netplay.
 - F9: switch between the arcade and the Dreamcast.
 - F10: scaling (integer, fit, stretch).
@@ -250,16 +251,42 @@ Both players need the same release and the game data for whatever the host is pl
 the game's defaults and doesn't touch your saves. The host's unlock, free play and country settings are used. F1, F2,
 F9 and the pause are off during a match; Escape leaves.
 
-Only play with people you trust. Going through a relay (below) also hides your address from them.
+Matches from **Play online** go through our relay, so the other player can't see your IP address. In every other kind of
+match they can, so only play those with people you trust, or use a relay of your own (below).
 
 **From the game:** press F1 and go to the **NETPLAY** tab.
 
-- **Host:** the game restarts and waits, showing your code. Ctrl+C (or Y on a pad) copies it. Send it to the other
+- **Play online:** the lobby, where you find someone to play. The first time, scan the QR code or open the address
+  shown, and sign in. You see everyone who's there and whether they're hosting, idle, busy or
+  playing. Join someone who's hosting, challenge someone who's idle, or host a game and keep playing while you wait.
+  Turn **Challenges** off to show as busy. If you turn someone down, they have to wait before asking again: 5
+  seconds, 5, 10, then 30 each time. You can also ignore them, for this session or forever, when they ask or by picking
+  them in the list. Pick them again to stop ignoring them. When someone wants to
+  play, you choose **Play** or **Not now**. The ping by each game is a
+  guess from where you both are; the real one shows in the match. After a match you're both back in the lobby. **Connection** is how your
+  matches connect: **Relay** hides your IP address. **Direct** can have a lower ping, but you can see each other's IP
+  address. It's only used when you've both chosen it. If the relay is ever off, the game asks you both if you'd like to play
+  directly instead, and only goes ahead if you both say yes.
+- **Private lobby:** in the lobby, pick **Private lobby** to make one, and give your friends its code. They pick
+  **Private lobby** too and put the code in. Only the players in it see each other, and you stay in it between matches
+  until you leave. A code is also a combo of eight moves, like up, up, down, HK: pick **Enter a combo** and do it with
+  the buttons you play with. On a PC, CTRL+C copies both and CTRL+V pastes either. It closes ten minutes after
+  everyone's gone, or after two hours with no match and nobody new. Its games aren't listed on the website: only the
+  two who played can see them, on their account's **Your matches** page.
+- **Your sign-in** is in `lobby.key` next to the game. Don't share that file, or a copy of the folder with it in.
+- **Game stats:** games you finish from **Play online** are listed on the lobby's website: who played, who won, and each
+  round's result, time left and longest combo. The player you fought always sees your name. Only game stats and your player name are shown, never your email or
+  anything private. You choose whether to show your name when you sign up, and you can change it on your account page. If
+  you don't, you're "Anonymous".
+- **Host:** the game waits, showing your code. Ctrl+C (or Y on a pad) copies it. Send it to the other
   player. On the same network they don't need it.
 - **Join on this network:** joins the first game hosted on your network.
 - **Join with code or IP:** paste (Ctrl+V) or type the host's code, or an `IP:PORT`, and press Enter. On a pad, press
   A, then build the code one character at a time with up and down. A code you copied earlier is already filled in.
 - **Mode** and **Input delay:** see "Which settings?" below. The defaults suit most matches.
+- **Show stats:** each player's name and connection, at the top of the screen. Choose none, names,
+  names and ping, or all. F3 goes through them during a match. The ping is green up to 60 ms, yellow
+  up to 120 and red above that. `R` is how many frames rollback just had to guess, and `D` is the input delay in frames.
 
 If a router blocks the joining player, their screen shows a code of its own. The host pastes it into **Their code**,
 and then both routers let each other through.
@@ -286,6 +313,8 @@ and then both routers let each other through.
 - `net_mode = delay`: no rollback (see below).
 - `net_delay`: `auto` (the default), `auto_delay` (prefer delay), `auto_rollback` (prefer rollback), or a fixed 0 to
   10 frames (see below).
+- `net_challenges = off`: in the lobby, nobody can challenge you unless you host.
+- `net_stats`: what shows at the top of a match: `off`, `names`, `ping` (names and ping) or `all` (the default).
 - `net_delay_most`: the most delay plain `auto` picks. 2 by default, or 3 on a screen of 120 Hz or more, which shows
   each frame sooner, so the extra frame feels about the same.
 - `net_prediction`: how many frames rollback can guess ahead (8 by default).

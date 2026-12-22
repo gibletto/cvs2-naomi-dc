@@ -6,19 +6,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#ifdef _WIN32
-#include <windows.h>
-#include <shellapi.h>
-#else
-#include <unistd.h>
-#endif
 
 #include "naomi_host.h"
 #include "netplay.h"
+#include "net_report.h"
 #include "hunt.h"
 #include "input_sdl.h"
 #include "menu_sdl.h"
 #include "netmenu_sdl.h"
+#include "lobby.h"
 #include "diag.h"
 #include "rd.h"
 
@@ -26,6 +22,9 @@ static SDL_Window* win;
 static int quit_asked;      /* the window closed while connecting */
 static uint32_t page[RD_WIDTH * RD_HEIGHT];
 static int redraw;
+
+static double lobby_from;   /* when the lobby's match began to connect */
+static int lobby_late;      /* its screen says it is taking long */
 
 static double now(void) {
     return (double)SDL_GetPerformanceCounter() * 1000.0 / (double)SDL_GetPerformanceFrequency();
@@ -40,10 +39,40 @@ static int screens(void) {
     return win != NULL && getenv("CVS2_FRAMES") == NULL;
 }
 
+/* a lobby's match: this side's code told, and the host's way opened to the joiner's. 1 when their code came */
+static int meet(char theirs[24], int* port) {
+    int got = lobby_meet_tick(now(), net_code(), net_port(), theirs, port);
+    if (got > 0 && lobby_meet_host() && strcmp(theirs, "NONE") != 0) {
+        net_open_way(theirs);
+    }
+    if (lobby_from == 0) {
+        lobby_from = now();
+    }
+    redraw |= got != 0;
+    return got;
+}
+
+int net_waited(void) {
+    return lobby_from != 0 && now() - lobby_from > 20000;
+}
+
 /* drawn again only when something changed: a frame shown waits for the display, which the ping would count */
 static int waiting(void) {
     SDL_Event ev;
     diag_turn();
+    if (lobby_meeting()) {
+        static int asks;
+        char theirs[24];
+        int port;
+        redraw |= asks != lobby_meet_asks();
+        asks = lobby_meet_asks();
+        if (meet(theirs, &port) < 0 && lobby_meet_host()) {
+            net_said(lobby_note(), 1);
+            return 0;
+        }
+        redraw |= !lobby_late && net_waited();
+        lobby_late = net_waited();
+    }
     while (SDL_PollEvent(&ev)) {
         input_event(&ev);   /* the controllers found at the start come as events */
         if (page_window_event(&ev)) {
@@ -68,7 +97,19 @@ static int waiting(void) {
     return 1;
 }
 
+static int in_match;        /* the title names the match: a code that comes late doesn't change it */
+
 static void title(const char* text) {
+    char with[80];
+    if (in_match) {
+        return;
+    }
+    in_match = strstr(text, ": netplay") != NULL;
+    if (lobby_meeting() && !in_match) {
+        /* connecting: who it is, not the codes and addresses */
+        snprintf(with, sizeof with, "Capcom vs. SNK 2: connecting to %s", lobby_meet_name());
+        text = with;
+    }
     if (win != NULL) {
         SDL_SetWindowTitle(win, text);
     }
@@ -137,166 +178,98 @@ int net_connect(SDL_Window* window, int back) {
         front.screen_hz = SDL_GetCurrentDisplayMode(SDL_GetWindowDisplayIndex(window), &m) == 0 ? m.refresh_rate : 0;
     }
 #endif
-    return net_start(&front);
-}
-
-/* ---- the netplay page's choice: the game started again from its boot ---- */
-
-static int relaunch_asked;
-static char relaunch_flag[8], relaunch_value[64];
-
-void net_relaunch(const char* flag, const char* value) {
-    SDL_Event quit = { SDL_EVENT_QUIT };
-    relaunch_asked = 1;
-    snprintf(relaunch_flag, sizeof relaunch_flag, "%s", flag != NULL ? flag : "");
-    snprintf(relaunch_value, sizeof relaunch_value, "%s", value != NULL ? value : "");
-    SDL_PushEvent(&quit);
-}
-
-int net_relaunching(void) {
-    return relaunch_asked;
-}
-
-#ifdef _WIN32
-/* one argument for CommandLineToArgvW to read back as it was */
-static size_t quoted(wchar_t* out, size_t at, size_t most, const wchar_t* arg) {
-    size_t slashes = 0;
-    if (at + 2 >= most) {
-        return at;
+    front.fought = lobby_meeting() || getenv("CVS2_NET_REPORT") != NULL ? net_report_frame : NULL;   /* tests: in the log */
+    net_report_begin();
+    if (lobby_meeting()) {
+        const char *relay, *ticket;
+        int way;
+        while ((way = lobby_meet_way(&relay, &ticket)) == 0) {
+            if (!waiting()) {
+                return 0;
+            }
+            SDL_Delay(5);
+        }
+        if (way < 0 || (way == 2 && !net_lane(relay, ticket))) {
+            net_said(lobby_note(), 1);
+            return 0;
+        }
     }
-    out[at++] = L' ', out[at++] = L'"';
-    for (; *arg != 0 && at + 2 * slashes + 4 < most; arg++) {
-        if (*arg == L'\\') {
-            slashes++;
+    if (lobby_meeting() && !lobby_meet_host()) {
+        /* the joiner has nothing to join till the host's code comes */
+        char theirs[24], to[32], *args[4] = { "", "--join", to, NULL };
+        int port = 0, got, n = 3;
+        while ((got = meet(theirs, &port)) == 0) {
+            if (!waiting()) {
+                return 0;
+            }
+            SDL_Delay(5);
+        }
+        if (got < 0) {
+            net_said(lobby_note(), 1);
+            return 0;
+        }
+        /* a host with no code can still be found on this network */
+        if (strcmp(theirs, "NONE") == 0) {
+            snprintf(to, sizeof to, "lan:%d", port);
         } else {
-            for (; slashes > 0; slashes--) {
-                out[at++] = L'\\';
-                if (*arg == L'"') {
-                    out[at++] = L'\\';
-                }
-            }
-            if (*arg == L'"') {
-                out[at++] = L'\\';
-            }
-            out[at++] = *arg;
+            snprintf(to, sizeof to, "%s/%d", theirs, port);
         }
+        net_args(&n, args);
     }
-    for (; slashes > 0; slashes--) {
-        out[at++] = L'\\', out[at++] = L'\\';
+    if (net_start(&front)) {
+        if (!lobby_meeting()) {
+            lobby_close();
+        }
+        return 1;
     }
-    out[at++] = L'"';
-    out[at] = 0;
-    return at;
+    return 0;
 }
-#endif
 
-/* after the window is gone: this program again, with its arguments but its netplay ones, then the page's; none
-   (back to the game) adds --net off where cvs2.cfg would host or join */
-void net_relaunch_go(char** argv) {
-    const char* flag = relaunch_flag;
-    const char* value = relaunch_value;
-    if (!relaunch_asked) {
-        return;
+/* ---- a session begun and ended while the program runs: main_sdl.c stops the game before each and starts it after ---- */
+
+static int asked;
+static char ask_flag[8], ask_value[64];
+
+void net_ask(const char* flag, const char* value) {
+    asked = 1;
+    snprintf(ask_flag, sizeof ask_flag, "%s", flag != NULL ? flag : "");
+    snprintf(ask_value, sizeof ask_value, "%s", value != NULL ? value : "");
+}
+
+int net_asked(void) {
+    int was = asked;
+    asked = 0;
+    return was;
+}
+
+int net_begin(SDL_Window* window) {
+    char *args[] = { "", ask_flag, ask_value, NULL }, *host[] = { "", "--host", NULL, NULL };
+    char* lan[] = { "", "--join", "lan", NULL };
+    int n = 3, two = 2;
+    if (ask_flag[0] != 0) {
+        lobby_close();
+        net_args(&n, args);
+    } else if (lobby_meet_host()) {
+        net_args(&two, host);
+    } else {
+        net_args(&n, lan);      /* the joiner's place is set in net_connect */
     }
-    if (flag[0] == 0 && (config_get("net_host") != NULL || config_get("net_join") != NULL)) {
-        flag = "--net", value = "off";
+    return net_connect(window, 1);
+}
+
+int net_left_lobby(void) {
+    return lobby_meeting() && net_over() && strncmp(net_over_text(), NET_LEFT, strlen(NET_LEFT)) == 0;
+}
+
+int net_end(void) {
+    int lobby = lobby_meeting();
+    net_close();
+    game_put_back();
+    lobby_meet_end();
+    if (!lobby) {
+        lobby_close();      /* after its own match, the lobby opens again where it was */
     }
-#ifdef _WIN32
-    {
-        static wchar_t exe[1024], line[8192], wide[2][128];
-        static unsigned char attributes[256];
-        STARTUPINFOEXW si;
-        PROCESS_INFORMATION pi;
-        BOOL started;
-        int n = 0, i;
-        size_t at;
-        wchar_t** a = CommandLineToArgvW(GetCommandLineW(), &n);
-        (void)argv;
-        if (a == NULL || GetModuleFileNameW(NULL, exe, 1024) == 0) {
-            return;
-        }
-        at = quoted(line, 0, 8192, exe);
-        for (i = 1; i < n; i++) {
-            /* the netplay arguments net_args took: --host [PORT], --join VALUE, --net off, cvs2://join/CODE */
-            if (wcscmp(a[i], L"--host") == 0) {
-                i += i + 1 < n && a[i + 1][0] >= L'0' && a[i + 1][0] <= L'9';
-                continue;
-            }
-            if ((wcscmp(a[i], L"--join") == 0 || wcscmp(a[i], L"--net") == 0) && i + 1 < n) {
-                i++;
-                continue;
-            }
-            if (wcsncmp(a[i], L"cvs2:", 5) == 0) {
-                continue;
-            }
-            at = quoted(line, at, 8192, a[i]);
-        }
-        if (flag[0] != 0) {
-            MultiByteToWideChar(CP_UTF8, 0, flag, -1, wide[0], 128);
-            MultiByteToWideChar(CP_UTF8, 0, value, -1, wide[1], 128);
-            at = quoted(line, at, 8192, wide[0]);
-            quoted(line, at, 8192, wide[1]);
-        }
-        LocalFree(a);
-        /* the output, where it was sent to a file or a pipe, kept: those handles alone go to the new one */
-        memset(&si, 0, sizeof si);
-        si.StartupInfo.cb = sizeof si;
-        {
-            HANDLE kept[2];
-            DWORD which[2] = { STD_OUTPUT_HANDLE, STD_ERROR_HANDLE };
-            SIZE_T size = 0;
-            int k = 0;
-            for (i = 0; i < 2; i++) {
-                HANDLE h = GetStdHandle(which[i]);
-                DWORD type = h != NULL && h != INVALID_HANDLE_VALUE ? GetFileType(h) : FILE_TYPE_UNKNOWN;
-                if ((type == FILE_TYPE_DISK || type == FILE_TYPE_PIPE) && (k == 0 || kept[0] != h) &&
-                    SetHandleInformation(h, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT)) {
-                    kept[k++] = h;
-                }
-            }
-            InitializeProcThreadAttributeList(NULL, 1, 0, &size);
-            si.lpAttributeList = k > 0 && size <= sizeof attributes ? (LPPROC_THREAD_ATTRIBUTE_LIST)attributes : NULL;
-            if (si.lpAttributeList != NULL && InitializeProcThreadAttributeList(si.lpAttributeList, 1, 0, &size) &&
-                UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, kept,
-                                          (SIZE_T)k * sizeof kept[0], NULL, NULL)) {
-                si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-                si.StartupInfo.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
-                si.StartupInfo.hStdError = GetStdHandle(STD_ERROR_HANDLE);
-            } else {
-                si.lpAttributeList = NULL;
-            }
-        }
-        started = CreateProcessW(exe, line + 1, NULL, NULL, si.lpAttributeList != NULL,
-                                 si.lpAttributeList != NULL ? EXTENDED_STARTUPINFO_PRESENT : 0, NULL, NULL,
-                                 &si.StartupInfo, &pi);
-        if (si.lpAttributeList != NULL) {
-            DeleteProcThreadAttributeList(si.lpAttributeList);
-            if (!started) {
-                STARTUPINFOW plain;
-                host_log("netplay: starting again with the output kept failed (%lu)", GetLastError());
-                memset(&plain, 0, sizeof plain);
-                plain.cb = sizeof plain;
-                started = CreateProcessW(exe, line + 1, NULL, NULL, FALSE, 0, NULL, NULL, &plain, &pi);
-            }
-        }
-        if (started) {
-            CloseHandle(pi.hThread);
-            CloseHandle(pi.hProcess);
-        }
-    }
-#else
-    {
-        char* args[64];
-        int n = 0, i;
-        for (i = 0; argv[i] != NULL && n < 60; i++) {
-            args[n++] = argv[i];
-        }
-        if (flag[0] != 0) {
-            args[n++] = (char*)flag;
-            args[n++] = (char*)value;
-        }
-        args[n] = NULL;
-        execv("/proc/self/exe", args);
-    }
-#endif
+    lobby_from = 0, lobby_late = 0;
+    in_match = 0;
+    return lobby;
 }

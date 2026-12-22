@@ -3266,6 +3266,7 @@ static void draw_batches(int upto) {
 
 int rd_gl1_timed = 1;
 static void picture(GLuint name, float y0, float y1, float u1, float v0, float v1);
+static void over_draw(void);
 
 void rd_gl1_draw_frame(RD_FRAME* f, const uint32_t* palette, const RD_FOG* fog_of) {
     uint64_t t0 = rd_gl1_timed ? SDL_GetPerformanceCounter() : 0;
@@ -3344,6 +3345,7 @@ void rd_gl1_draw_frame(RD_FRAME* f, const uint32_t* palette, const RD_FOG* fog_o
     if (late && solid == nbatches) {
         background(1);
     }
+    over_draw();
     if (shrink) {
         /* the picture's rows go up in its texture, as the GL draws them, unless drawn upward */
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -3472,7 +3474,7 @@ void rd_gl1_read_shown(uint32_t* argb) {
 }
 
 /* a texture over the view's rows y0 to y1, its part from 0, v0 at the left top to u1, v1 at the right bottom */
-static void picture(GLuint name, float y0, float y1, float u1, float v0, float v1) {
+static void picture_at(GLuint name, float x0, float x1, float y0, float y1, float u1, float v0, float v1, int cut) {
     static const COMBINE c = { GL_REPLACE, { GL_TEXTURE, GL_TEXTURE, GL_TEXTURE },
                                { GL_SRC_COLOR, GL_SRC_COLOR, GL_SRC_COLOR }, GL_REPLACE,
                                { GL_TEXTURE, GL_TEXTURE, GL_TEXTURE }, { GL_SRC_ALPHA, GL_SRC_ALPHA, GL_SRC_ALPHA } };
@@ -3488,20 +3490,63 @@ static void picture(GLuint name, float y0, float y1, float u1, float v0, float v
     unit_on(0, 1);
     set_combine(0, 300, &c);
     set_blend(0, 0, 0);
-    set_alpha_test(0);
+    set_alpha_test(cut);
     set_depth(RD_ALWAYS, 0);
     vstride = (int)sizeof(GV);
     for (i = 0; i < 6; i++) {
         GV g;
         int k = corner[i];
         memset(&g, 0, sizeof g);
-        g.x = (float)bg_cx[k], g.y = k < 2 ? y0 : y1, g.w = 1.0f;
+        g.x = k == 1 || k == 2 ? x1 : x0, g.y = k < 2 ? y0 : y1, g.w = 1.0f;
         g.u = k == 1 || k == 2 ? u1 : 0.0f, g.v = k < 2 ? v0 : v1;
         g.rgba = 0xFFFFFFFFu;
         put_vertex(VERT(i), &g);
     }
     pointers();
     glDrawArrays(GL_TRIANGLES, 0, 6);
+}
+
+static void picture(GLuint name, float y0, float y1, float u1, float v0, float v1) {
+    picture_at(name, (float)bg_cx[0], (float)bg_cx[1], y0, y1, u1, v0, v1, 0);
+}
+
+enum { OVER_W = 512, OVER_H = 32 };
+static struct {
+    const uint32_t* argb;       /* new pixels, not yet the GL's */
+    int on, x, w, h;
+    GLuint name;
+} over;
+
+void rd_gl1_over(const uint32_t* argb, int x, int w, int h) {
+    over.on = argb != NULL && w <= OVER_W && h <= OVER_H;
+    over.argb = argb, over.x = x, over.w = w, over.h = h;
+}
+
+static void over_draw(void) {
+    if (!over.on) {
+        return;
+    }
+    if (over.name == 0) {
+        glGenTextures(1, &over.name);
+        bind(0, over.name);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, OVER_W, OVER_H, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    }
+    bind(0, over.name);
+    if (over.argb != NULL) {
+        static uint32_t rgba[OVER_W * OVER_H];
+        int i;
+        for (i = 0; i < over.w * over.h; i++) {
+            rgba[i] = argb_to_rgba(over.argb[i]);
+        }
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, over.w, over.h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+        over.argb = NULL;
+    }
+    picture_at(over.name, (float)over.x, (float)(over.x + over.w), (float)crop, (float)(crop + over.h * 2),
+               (float)over.w / OVER_W, 0.0f, (float)over.h / OVER_H, 1);
 }
 
 /* a picture made on the CPU (a front end's own screen), RD_WIDTH by RD_HEIGHT ARGB rows from the top, over the frame */

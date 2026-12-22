@@ -34,6 +34,9 @@ void rd_gl1_read(uint32_t* argb);
 void rd_gl1_read_shown(uint32_t* argb);
 /* a picture made on the CPU, RD_WIDTH by RD_HEIGHT ARGB rows from the top, drawn over the whole frame */
 void rd_gl1_show(const uint32_t* argb);
+/* a small ARGB picture, w by h, over each frame from x at the top, its rows drawn two lines high so 240 lines show them
+   all; NULL for none. Its pixels are read when it's given and must last till the next frame is drawn */
+void rd_gl1_over(const uint32_t* argb, int x, int w, int h);
 void rd_gl1_quit(void);
 
 /* CVS2_GL1 words, also set by a front end: tex16 (16-bit textures as the GPU takes them, not RGBA8), up (drawn

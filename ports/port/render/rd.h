@@ -245,5 +245,6 @@ void rd_quality(const char* words);
 void rd_end_frame(uint32_t* frame, int pitch);
 /* and into RGB565, field -1 every row, 0 or 1 only the even or odd rows; frame is only written, in order */
 void rd_end_frame565(uint16_t* frame, int pitch, int field);
+void rd_soft_quit(void);    /* its threads ended and its memory let go, before a restart; the next frame starts again */
 
 #endif

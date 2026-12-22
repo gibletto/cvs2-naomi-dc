@@ -1348,10 +1348,23 @@ static void pieces_free(PIECES* p) {
     memset(p, 0, sizeof *p);
 }
 
+/* the checksums made later: their room, sized for this session's regions, and the sums kept by frame */
+static void later_close(void);
+
 void state_close(void) {
     if (undo) {
-        return;
+        state_undo_stop();
+        undo = 0;
     }
+    later_close();
+    cells_at = NULL;
+    cells_n = 0;
+    cells_stale = cells_loads = 0;
+    checks_made = checks_bad = 0;
+    sums_made = sums_units = sums_names = sums_always = 0;
+    sums_bytes = sums_always_bytes = 0;
+    mark_ticks = back_ticks = 0;
+    known_regions = 0;
     pieces_free(&units);
     pieces_free(&names);
     free(page_first);
@@ -1805,6 +1818,21 @@ static void later_drop(void) {
         later_keep(&names, later.done[1]);
         later.on = 0;
     }
+}
+
+static void later_close(void) {
+    free(later_copy);
+    free(region_off);
+    free(copied_by_at);
+    free(then_room);
+    free(then_room2);
+    later_copy = then_room = then_room2 = NULL;
+    region_off = NULL, copied_by_at = NULL;
+    ncopied = as_then = 0;
+    memset(&later, 0, sizeof later);
+    memset(later_sums, 0, sizeof later_sums);
+    laters = later_steps = later_now = later_checked = later_bad = 0;
+    later_save_ticks = later_step_ticks = later_step_most = 0;
 }
 
 /* a sum kept by its frame, in the place of the same frame's or the oldest */
