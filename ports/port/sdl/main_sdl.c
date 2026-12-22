@@ -1007,7 +1007,7 @@ static void show_over(SDL_Texture* t, SDL_Texture* over) {
     SDL_GetRenderLogicalPresentationRect(renderer, &r);
     draw_borders(&r);
     SDL_RenderTexture(renderer, t, NULL, NULL);
-    if ((gpu || glr) && print_on && print_tex != NULL) {
+    if ((gpu || glr) && t != screen && print_on && print_tex != NULL) {     /* screen has the text in it */
         SDL_RenderTexture(renderer, print_tex, NULL, NULL);
     }
     if (over != NULL) {
@@ -1576,9 +1576,9 @@ static void save_window(void) {
    darkened it to black (its alpha: how much of the frame is hidden) */
 static void present_over(void (*draw)(uint32_t* frame, int w, int h), uint32_t clear) {
     static uint32_t shown[RD_WIDTH * RD_HEIGHT];
+    int i;
 #ifdef CVS2_SDL3
     if (gpu && gpu_screen != NULL && layer != NULL) {
-        int i;
         memset(shown, 0, sizeof shown);
         draw(shown, RD_WIDTH, RD_HEIGHT);
         for (i = 0; i < RD_WIDTH * RD_HEIGHT; i++) {
@@ -1590,7 +1590,9 @@ static void present_over(void (*draw)(uint32_t* frame, int w, int h), uint32_t c
     }
 #endif
     read_frame();
-    memcpy(shown, frame, sizeof shown);
+    for (i = 0; i < RD_WIDTH * RD_HEIGHT; i++) {
+        shown[i] = frame[i] | 0xFF000000u;      /* OpenGL's black reads back as 0 */
+    }
     draw(shown, RD_WIDTH, RD_HEIGHT);
     SDL_UpdateTexture(screen, NULL, shown, RD_WIDTH * 4);
     show(screen);
