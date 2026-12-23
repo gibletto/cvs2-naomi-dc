@@ -1,4 +1,4 @@
-"""The checks CI can make on the decomp without the game's files or Hitachi's compiler: each object the three link
+"""The checks CI can make on the decomp without the game's files or Hitachi's compiler: each object the four link
 lists name has its source (those of Sega's SDK libraries aside), each Python tool compiles, and nothing in the tree
 looks like game data.
 
@@ -11,9 +11,10 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-LISTS = ("cvs2.sub", "cvs2test.sub", "cvs2dc.sub")
+LISTS = ("cvs2.sub", "cvs2test.sub", "cvs2dc.sub", "cvs2us.sub")
 # an object's folder under build\obj, and where its source is looked for
-FOLDERS = {"": ("src", "src/lib/*"), "test": ("src/test",), "dc": ("src/dc", "src/dc/lib/*", "src", "src/lib/*")}
+FOLDERS = {"": ("src", "src/lib/*"), "us": ("src", "src/lib/*"), "test": ("src/test",),
+           "dc": ("src/dc", "src/dc/lib/*", "src", "src/lib/*")}
 SOURCES = (".c", ".src", ".cpp")
 DATA = (".bin", ".chd", ".gdi", ".cdi", ".iso", ".cue", ".zip", ".7z", ".bmp", ".raw", ".adx", ".afs", ".pvr")
 BIG = 5 << 20

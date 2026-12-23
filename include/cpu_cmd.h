@@ -20,8 +20,8 @@
 
 /* group 0: the waits */
 #define CMD_WAIT( time )	0x0000, ( time )	/* a wait of the frames read */
-#define STAND_WAIT		0x0001	/* standing up, unless it already stands */
-#define CROUCH_WAIT		0x0002	/* crouching down, unless it already crouches */
+#define CROUCH_WAIT		0x0001	/* crouching down, unless it already crouches */
+#define STAND_WAIT		0x0002	/* standing up, unless it already stands */
 #define EM_AIR_WAIT		0x0003	/* while the opponent is in the air */
 #define EM_HIGH_WAIT( y )	0x0004, ( y )	/* while the opponent is higher than y */
 #define EM_ATCK_COPY		0x0005	/* the opponent's coming attack, copied */
@@ -111,15 +111,15 @@
 #define IS_RANDOM		2	/* one time in two */
 #define IS_GAUGE( n )		3, ( n )	/* its gauge at n */
 #define IS_EM_AIR		4	/* the opponent in the air */
-#define IS_EM_STAND		5	/* the opponent standing */
+#define IS_EM_CROUCH		5	/* the opponent crouching */
 #define IS_EM_DOWN		6	/* the opponent down, or thrown */
 #define IS_EM_SHOT		7	/* the opponent's shot out */
 #define IS_EM_SHOT_FAR( dist )	8, ( dist )
 #define IS_EM_SHOT_NEAR( dist )	9, ( dist )
 #define IS_EM_ATCK		10	/* the opponent attacking */
-#define IS_EM_JUMP_B		11	/* the opponent's jump back */
+#define IS_EM_JUMP_F		11	/* the opponent's jump forward */
 #define IS_EM_JUMP_V		12	/* straight up */
-#define IS_EM_JUMP_F		13	/* forward */
+#define IS_EM_JUMP_B		13	/* back */
 #define IS_EM_ATCK_OUT		14
 #define IS_LEVEL_LE( level )	15, ( level )	/* the level of play */
 #define IS_LEVEL_GE( level )	16, ( level )

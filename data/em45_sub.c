@@ -291,7 +291,7 @@ const Uint16 em45_sub_26[] = {
 
 /* CMD_SUB( 27 ) */
 const Uint16 em45_sub_27[] = {
-	CMD_IF( IS_EM_STAND ),
+	CMD_IF( IS_EM_CROUCH ),
 		CMD_SPECIAL( 0x08e0 ),
 	CMD_ELSE,
 		CMD_SPECIAL( 0x08d0 ),

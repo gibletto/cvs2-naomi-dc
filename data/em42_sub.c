@@ -110,7 +110,7 @@ const Uint16 em42_sub_02[] = {
 
 /* CMD_SUB( 3 ) */
 const Uint16 em42_sub_03[] = {
-	CMD_IF( IS_EM_STAND ),
+	CMD_IF( IS_EM_CROUCH ),
 		CMD_SPECIAL( 0x4800 ),
 	CMD_ELSE,
 		CMD_IF( IS_RANDOM ),

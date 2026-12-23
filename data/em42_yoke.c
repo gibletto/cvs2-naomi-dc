@@ -109,7 +109,7 @@ const Uint16 em42_yoke_03[] = {
 				CMD_ENDIF,
 			CMD_ELSE,
 				CMD_IF( IS_NEAR( 160 ) ),
-					CMD_IF( IS_EM_JUMP_B ),
+					CMD_IF( IS_EM_JUMP_F ),
 						CMD_SUB( 13 ),
 					CMD_ELSE,
 						CMD_IF( IS_RANDOM ),

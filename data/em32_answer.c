@@ -42,7 +42,7 @@ const Uint16 em32_answer_01[] = {
 				CMD_SPECIAL( 0x0810 ),
 			CMD_ENDIF,
 		CMD_ELSE,
-			CMD_IF( IS_EM_STAND ),
+			CMD_IF( IS_EM_CROUCH ),
 				CMD_IF( IS_RANDOM ),
 					CMD_ATCK( 0x4500 ),
 					CMD_SUB( 1 ),

@@ -1,4 +1,4 @@
-GekkoNet 236f9fd (github.com/HeatXD/GekkoNet, tag v20261118133023-236f9fd): its GekkoLib include, src and thirdparty
+GekkoNet 14cbd83 (github.com/HeatXD/GekkoNet, tag v20261212175503-14cbd83): its GekkoLib include, src and thirdparty
 as they are, but for asio (built with GEKKONET_NO_ASIO; port/net/net_udp.c sends its packets), and these changes for
 packets from a hostile peer, in src/backend.cpp, src/game_session.cpp and include/private (net.h, backend.h,
 compression.h, session/game_session.h):
@@ -19,9 +19,9 @@ compression.h, session/game_session.h):
 - A sync response from a player that left does not connect it again.
 - A connected side answers a sync response only from that peer, once in 200 ms at most, and from a player only
   till its inputs come (two connected sides answered a late or repeated response back and forth for good).
-- The session magic comes from std::random_device and the clock, and is never 0 (it was srand(time), rand()).
+- The session magic is mixed from std::random_device and the clock, in case the device has nothing.
 - The time in a network check is sent with a random base added (it was the machine's uptime).
-- No printf for a packet that is dropped or can't be read.
+- No log line for a packet that is dropped or can't be read, which a peer could fill the log with.
 - The advance event says whether a player's input for its frame is a guess (predicted): a session can roll back
   only to the frame before such a one, so the game keeps only those frames' states.
 - src/input.cpp: a raised input delay repeats the last input once for each frame the delay grows (it repeated it
@@ -33,4 +33,4 @@ compression.h, session/game_session.h):
 - Inputs carry the sender's newest ack, and an ack goes in a packet of its own only when no inputs have left for 34 ms
   (nearly every input packet had an ack packet beside it). Inputs already sent go again only after the retry interval,
   not at each ack for a part of them.
-Built with NDEBUG, so an unknown message type is dropped rather than stopping the game.
+- include/private/log.h: with NDEBUG, which the game is built with, GEKKO_ASSERT logs and goes on (it aborts).

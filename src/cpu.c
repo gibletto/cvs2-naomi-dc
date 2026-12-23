@@ -967,7 +967,7 @@ static void read00( PLAYER_WORK *w )
 }
 
 /*==============================================================*/
-/*	01: standing up, unless it already stands					*/
+/*	01: crouching down, unless it already crouches				*/
 /*==============================================================*/
 static void read01( PLAYER_WORK *w )
 {
@@ -984,7 +984,7 @@ static void read01( PLAYER_WORK *w )
 }
 
 /*==============================================================*/
-/*	02: crouching down, unless it already crouches				*/
+/*	02: standing up, unless it already stands					*/
 /*==============================================================*/
 static void read02( PLAYER_WORK *w )
 {
@@ -1968,7 +1968,7 @@ static void em_read604( PLAYER_WORK *w )
 	else em_read61( w ) ;
 }
 
-/* 05 */
+/* 05: the opponent crouching */
 static void em_read605( PLAYER_WORK *w )
 {
 	PLAYER_WORK *em = w->vs_player ;
@@ -2029,7 +2029,7 @@ static void em_read60a( PLAYER_WORK *w )
 	else em_read61( w ) ;
 }
 
-/* 11: the opponent jumping back */
+/* 11: the opponent jumping forward */
 static void em_read60b( PLAYER_WORK *w )
 {
 	PLAYER_WORK *vs = w->vs_player ;
@@ -2047,7 +2047,7 @@ static void em_read60c( PLAYER_WORK *w )
 	else next_read( w ) ;
 }
 
-/* 13: forward */
+/* 13: back */
 static void em_read60d( PLAYER_WORK *w )
 {
 	PLAYER_WORK *vs = w->vs_player ;

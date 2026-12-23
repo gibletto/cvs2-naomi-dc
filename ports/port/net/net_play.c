@@ -74,7 +74,7 @@
 #include "game_id.h"
 
 #define INPUT_SIZE 4
-#define PROTO 13
+#define PROTO 14
 #define LATE_MOST 512
 #define HELLO_FIELDS 35       /* then a tag (the room code's key's), and the joining side's public key */
 #define HELLO_BODY 75
@@ -1580,6 +1580,11 @@ void net_settings(int* unlock, int* freeplay, int* country) {
 
 /* ---- the session ---- */
 
+/* GekkoNet's own messages: who connected and left, and why */
+static void gekko_says(GekkoLogLevel level, const char* message) {
+    host_log("gekkonet: %s%s", level == GekkoLogError ? "error: " : "", message);
+}
+
 static int start_session(void) {
     GekkoConfig c;
     GekkoNetAddress a;
@@ -1608,6 +1613,7 @@ static int start_session(void) {
     c.input_size = INPUT_SIZE;
     c.state_size = (unsigned)state_most();
     c.desync_detection = true;
+    gekko_set_log_callback(gekko_says);
     if (!gekko_create(&gs, role == STRESS ? GekkoStressSession : GekkoGameSession)) {
         return 0;
     }

@@ -303,7 +303,7 @@ const Uint16 em36_sub_09[] = {
 			CMD_SPECIAL( 0x0810 ),
 		CMD_ENDIF,
 	CMD_ELSE,
-		CMD_IF( IS_EM_STAND ),
+		CMD_IF( IS_EM_CROUCH ),
 			CMD_SPECIAL( 0x0812 ),
 		CMD_ELSE,
 			CMD_IF( IS_RANDOM ),
@@ -373,7 +373,7 @@ const Uint16 em36_sub_12[] = {
 
 /* CMD_SUB( 13 ) */
 const Uint16 em36_sub_13[] = {
-	CMD_IF( IS_EM_STAND ),
+	CMD_IF( IS_EM_CROUCH ),
 		CMD_SPECIAL( 0x0812 ),
 	CMD_ELSE,
 		CMD_IF( IS_RANDOM ),

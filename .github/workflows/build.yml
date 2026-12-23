@@ -135,8 +135,8 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 30
     env:
-      SDL3_VERSION: 3.4.2
-      SDL3_SHA256: 7b8f0c5453ea68e7afc6bacb79c44b8492aa312fce712fb3be5a7b3ada393cb2
+      SDL3_VERSION: 3.4.22
+      SDL3_SHA256: ae41d22d9ce52214e9d691415caaa1205d9e3eedd0a903a87b0202dba73975c0
     defaults:
       run:
         shell: msys2 {0}

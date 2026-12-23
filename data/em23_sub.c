@@ -297,7 +297,7 @@ const Uint16 em23_sub_07[] = {
 
 /* CMD_SUB( 8 ) */
 const Uint16 em23_sub_08[] = {
-	CMD_IF( IS_EM_STAND ),
+	CMD_IF( IS_EM_CROUCH ),
 		CMD_SPECIAL( 0x4800 ),
 	CMD_ELSE,
 		CMD_IF( IS_CHANCE( 20 ) ),
@@ -592,7 +592,7 @@ const Uint16 em23_sub_20[] = {
 						CMD_SPECIAL( 0x2870 ),
 					CMD_ENDIF,
 				CMD_ELSE,
-					CMD_IF( IS_EM_STAND ),
+					CMD_IF( IS_EM_CROUCH ),
 						CMD_SPECIAL( 0x4800 ),
 					CMD_ELSE,
 						CMD_SPECIAL( 0x2800 ),
@@ -608,7 +608,7 @@ const Uint16 em23_sub_20[] = {
 					CMD_SPECIAL( 0x2870 ),
 				CMD_ENDIF,
 			CMD_ELSE,
-				CMD_IF( IS_EM_STAND ),
+				CMD_IF( IS_EM_CROUCH ),
 					CMD_SPECIAL( 0x4800 ),
 				CMD_ELSE,
 					CMD_SPECIAL( 0x2800 ),

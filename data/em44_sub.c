@@ -371,7 +371,7 @@ const Uint16 em44_sub_16[] = {
 			CMD_IF( IS_GROOVE( 4 ) ),
 				CMD_MAX( 0x0000 ),
 			CMD_ELSE,
-				STAND_WAIT,
+				CROUCH_WAIT,
 				CMD_ATCK( 0x0100 ),
 				CMD_ATCK( 0x0100 ),
 				CMD_WAIT( 24 ),

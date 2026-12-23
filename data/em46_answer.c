@@ -50,7 +50,7 @@ const Uint16 em46_answer_00[] = {
 				CMD_ENDIF,
 			CMD_ENDIF,
 		CMD_ELSE,
-			CMD_IF( IS_EM_STAND ),
+			CMD_IF( IS_EM_CROUCH ),
 				CMD_SUB( 10 ),
 			CMD_ELSE,
 				CMD_SUB( 21 ),

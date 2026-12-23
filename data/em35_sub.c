@@ -295,7 +295,7 @@ const Uint16 em35_sub_08[] = {
 
 /* CMD_SUB( 9 ) */
 const Uint16 em35_sub_09[] = {
-	CMD_IF( IS_EM_STAND ),
+	CMD_IF( IS_EM_CROUCH ),
 		CMD_SPECIAL( 0x4840 ),
 	CMD_ELSE,
 		CMD_IF( IS_EM_AIR ),

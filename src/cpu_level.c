@@ -184,7 +184,7 @@ static void clr_nando( void )
 	lv_point -= cut_rand_tbl[Rnd() & 31] ;
 }
 
-/* 8 points each 32 seconds */
+/* 8 points each 32 seconds, sooner with turbo */
 static void timer_nando( void )
 {
 	nando_timer -- ;

@@ -1,6 +1,7 @@
 #include "backend.h"
 
-#include <cassert>
+#include "log.h"
+
 #include <climits>
 #include <cstring>
 #include <random>
@@ -36,12 +37,10 @@ Gekko::MessageSystem::MessageSystem()
     _last_sent_network_check = 0;
     _disconnect_timeout = NetStats::DISCONNECT_TIMEOUT;
 
-	// gen magic for session: never 0, which stands for "none yet"
-	const u64 bits = RandomBits();
-	_session_magic = (u16)(bits >> 48);
-	if (_session_magic == 0) {
-		_session_magic = (u16)(bits >> 32) | 1;
-	}
+    // the session's magic: never 0, which stands for "none yet"
+    do {
+        _session_magic = (u32)RandomBits();
+    } while (_session_magic == 0);
 
 	// the network checks' times are sent from here on, not the machine's uptime
 	_clock_base = RandomBits();
@@ -219,7 +218,7 @@ void Gekko::MessageSystem::SendSyncRequest(NetAddress* addr)
     message->pkt.body = body;
 }
 
-void Gekko::MessageSystem::SendSyncResponse(NetAddress* addr, u16 magic)
+void Gekko::MessageSystem::SendSyncResponse(NetAddress* addr, u32 magic)
 {
     if (!addr || magic == 0) {
         return;
@@ -238,7 +237,7 @@ void Gekko::MessageSystem::SendSyncResponse(NetAddress* addr, u16 magic)
     message->pkt.body = body;
 }
 
-void Gekko::MessageSystem::SendDisconnect(NetAddress* addr, u16 magic)
+void Gekko::MessageSystem::SendDisconnect(NetAddress* addr, u32 magic)
 {
     if (!addr || magic == 0) {
         return;
@@ -471,6 +470,7 @@ bool Gekko::MessageSystem::CheckStatusActors()
                     else {
                         player->SetStatus(Connected);
                         session_events.AddPlayerConnectedEvent(player->handle);
+                        Log(GekkoLogInfo, "actor %d connected", player->handle);
                         result++;
                     }
                 }
@@ -488,6 +488,7 @@ bool Gekko::MessageSystem::DisconnectActor(Handle handle)
     for (auto& local : locals) {
         if (local->handle == handle) {
             if (local->GetStatus() == Disconnected) {
+                Log(GekkoLogWarning, "cannot disconnect actor %d, it already left the session", handle);
                 return false;
             }
 
@@ -502,7 +503,7 @@ bool Gekko::MessageSystem::DisconnectActor(Handle handle)
 
                 for (auto& actor : *current) {
                     if (actor->GetStatus() != Disconnected) {
-                        MarkActorDisconnected(actor.get());
+                        MarkActorDisconnected(actor.get(), "the local player left the session");
                     }
                     actor->disconnect_msgs_left = NUM_DISCONNECT_MSGS;
                 }
@@ -530,6 +531,7 @@ bool Gekko::MessageSystem::DisconnectActor(Handle handle)
     }
 
     if (!target || target->GetStatus() == Disconnected) {
+        Log(GekkoLogWarning, "cannot disconnect actor %d, it is unknown or already disconnected", handle);
         return false;
     }
 
@@ -550,7 +552,7 @@ bool Gekko::MessageSystem::DisconnectActor(Handle handle)
             }
 
             if (actor->GetStatus() != Disconnected) {
-                MarkActorDisconnected(actor.get());
+                MarkActorDisconnected(actor.get(), "dropped by this session");
             }
             actor->disconnect_msgs_left = NUM_DISCONNECT_MSGS;
         }
@@ -718,8 +720,10 @@ Frame Gekko::MessageSystem::GetDisconnectHoldFrame()
     return frame;
 }
 
-void Gekko::MessageSystem::MarkActorDisconnected(Player* actor)
+void Gekko::MessageSystem::MarkActorDisconnected(Player* actor, const char* reason)
 {
+    Log(GekkoLogInfo, "actor %d disconnected, %s", actor->handle, reason);
+
     session_events.AddPlayerDisconnectedEvent(actor->handle);
     actor->SetStatus(Disconnected);
     actor->sync_num = 0;
@@ -809,7 +813,7 @@ void Gekko::MessageSystem::HandleUnrecoverableGap()
     // drop every peer since we cant simulate in agreement any longer.
     for (auto& peer : remotes) {
         if (peer->GetStatus() != Disconnected) {
-            MarkActorDisconnected(peer.get());
+            MarkActorDisconnected(peer.get(), "inputs the session agreed on are missing");
         }
     }
 }
@@ -832,7 +836,7 @@ void Gekko::MessageSystem::HandleTooFarBehindActors(bool spectator)
             // check whether messages are being sent if not disconnect.
             const u64 msg_diff = now - actor->stats.last_received_message;
 			if (msg_diff > _disconnect_timeout) {
-                MarkActorDisconnected(actor.get());
+                MarkActorDisconnected(actor.get(), "timed out");
                 // let the actor know it has been dropped in case its still able to receive.
                 actor->disconnect_msgs_left = NUM_DISCONNECT_MSGS;
 			}
@@ -854,7 +858,7 @@ void Gekko::MessageSystem::SendDataToAll(NetData* pkt, GekkoNetAdapter* host, bo
     zpp::bits::out body_out(body_buffer);
 
     if (failure(body_out(pkt->pkt.body))) {
-        printf("failed to serialize packet body\n");
+        Log(GekkoLogError, "failed to serialize packet body");
         return;
     }
 
@@ -867,7 +871,7 @@ void Gekko::MessageSystem::SendDataToAll(NetData* pkt, GekkoNetAdapter* host, bo
 
             zpp::bits::out out(_bin_buffer);
             if (failure(out(pkt->pkt.header))) {
-                printf("failed to serialize packet header\n");
+                Log(GekkoLogError, "failed to serialize packet header");
                 continue;
             }
 
@@ -893,7 +897,7 @@ void Gekko::MessageSystem::SendDataTo(NetData* pkt, GekkoNetAdapter* host)
 
     zpp::bits::out out(_bin_buffer);
     if (failure(out(pkt->pkt.header, pkt->pkt.body))) {
-        printf("failed to serialize packet\n");
+        Log(GekkoLogError, "failed to serialize packet");
         return;
     }
 
@@ -982,7 +986,6 @@ void Gekko::MessageSystem::ParsePacket(NetAddress& addr, NetPacket& pkt, u32 pac
             OnDisconnectClaim(addr, pkt);
             return;
         default:
-            assert(false && "cannot process an unknown event!");
             return;
         }
     }
@@ -1094,6 +1097,7 @@ void Gekko::MessageSystem::OnSyncResponse(NetAddress& addr, NetPacket& pkt)
                 if (player->sync_num >= NUM_TO_SYNC) {
                     player->SetStatus(Connected);
                     session_events.AddPlayerConnectedEvent(player->handle);
+                    Log(GekkoLogInfo, "actor %d connected", player->handle);
                     continue;
                 }
             }
@@ -1494,7 +1498,7 @@ void Gekko::MessageSystem::OnDisconnect(NetAddress& addr, NetPacket& pkt)
 
         for (auto& player : *current) {
             if (player->address.Equals(addr) && player->GetStatus() != Disconnected) {
-                MarkActorDisconnected(player.get());
+                MarkActorDisconnected(player.get(), "it left the session");
             }
         }
     }
@@ -1522,7 +1526,7 @@ void Gekko::MessageSystem::OnDisconnectClaim(NetAddress& addr, NetPacket& pkt)
     }
 
     if (plyr->GetStatus() != Disconnected) {
-        MarkActorDisconnected(plyr);
+        MarkActorDisconnected(plyr, "a peer reported it gone");
     }
 
     // remember what the peer claimed so the exchange can settle.

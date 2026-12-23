@@ -204,7 +204,7 @@ const Uint16 em10_sub_06[] = {
 		CMD_IF( IS_GROOVE( 3 ) ),
 			CMD_CHARGE( 64 ),
 		CMD_ELSE,
-			STAND_WAIT,
+			CROUCH_WAIT,
 			CMD_WAIT( 48 ),
 		CMD_ENDIF,
 	CMD_ENDIF,
@@ -232,7 +232,7 @@ const Uint16 em10_sub_07[] = {
 
 /* CMD_SUB( 8 ) */
 const Uint16 em10_sub_08[] = {
-	STAND_WAIT,
+	CROUCH_WAIT,
 	CMD_IF( IS_CHANCE( 28 ) ),
 		CMD_IF( IS_CHANCE( 20 ) ),
 			CMD_SPECIAL( 0x0871 ),
@@ -296,7 +296,7 @@ const Uint16 em10_sub_11[] = {
 			CMD_IF( IS_GROOVE( 4 ) ),
 				CMD_MAX( 0x0000 ),
 			CMD_ELSE,
-				STAND_WAIT,
+				CROUCH_WAIT,
 				CMD_WAIT( 48 ),
 			CMD_ENDIF,
 		CMD_ENDIF,
@@ -318,7 +318,7 @@ const Uint16 em10_sub_12[] = {
 			CMD_IF( IS_GROOVE( 4 ) ),
 				CMD_MAX( 0x0000 ),
 			CMD_ELSE,
-				STAND_WAIT,
+				CROUCH_WAIT,
 				CMD_WAIT( 48 ),
 			CMD_ENDIF,
 		CMD_ENDIF,

@@ -410,7 +410,7 @@ const Uint16 em47_atck_15[] = {
 		CMD_ENDIF,
 	CMD_ELSE,
 		CMD_IF( IS_NEAR( 96 ) ),
-			CMD_IF( IS_EM_STAND ),
+			CMD_IF( IS_EM_CROUCH ),
 				CMD_ATCK( 0x2404 ),
 			CMD_ELSE,
 				CMD_ATCK( 0x2408 ),

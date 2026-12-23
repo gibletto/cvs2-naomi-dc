@@ -276,7 +276,7 @@ const Uint16 em37_sub_06[] = {
 
 /* CMD_SUB( 7 ) */
 const Uint16 em37_sub_07[] = {
-	CMD_IF( IS_EM_STAND ),
+	CMD_IF( IS_EM_CROUCH ),
 		CMD_IF( IS_FAR( 128 ) ),
 			CMD_SPECIAL( 0x4830 ),
 		CMD_ELSE,

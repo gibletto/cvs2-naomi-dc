@@ -1,11 +1,155 @@
 # Netplay
 
-This is how netplay works under the hood, for anyone reading or changing the code. To just play, see
-`port/dist/PLAYING.md`.
+Play *Capcom vs. SNK 2* against someone else on Windows, Linux, the MiSTer or a New 3DS. This page has two parts:
 
-## An example
+- **[Playing](#playing)**: the online lobby, private lobbies, and playing with a code or on your own network.
+- **[How it works](#how-it-works)**: for anyone reading or changing the code.
 
-One player hosts, and the other joins with the code the host's screen shows:
+## Playing
+
+| Machine | Online lobby | With a code or on your network | Type |
+|---|---|---|---|
+| Windows, Linux | yes | yes | rollback or delay-based |
+| MiSTer | yes | yes | rollback or delay-based |
+| New 3DS, New 2DS XL | not yet | yes | delay-based only |
+
+An Old 3DS is too slow for netplay, and the PSP doesn't have it.
+
+**You both need the same version of this port.** If someone in the lobby has another version, you'll see them but you
+can't play them until one of you updates. You also both need the game data for whatever the host is playing.
+
+### Signing in
+
+The online lobby is free. On a PC, press F1, go to **NETPLAY** and pick **Play online**. On the MiSTer, press F12 and
+look on the Netplay page.
+
+<img src="https://github.com/gibletto/cvs2-naomi-dc/releases/download/1.0.0-rc1/sign-in.png" width="560" alt="The sign-in screen, with a QR code and a code to type">
+
+Scan the QR code with your phone, or open [decomp-lobby.com/link](https://decomp-lobby.com/link) and type the code.
+Sign in with Google, or with a code we email you, then pick a player name. You only do this once on each device.
+
+Your sign-in is kept in `lobby.key` next to the game. Treat it like a password: don't share that file, or a copy of
+the folder with it in.
+
+### The public lobby
+
+This is where you meet other players.
+
+<img src="https://github.com/gibletto/cvs2-naomi-dc/releases/download/1.0.0-rc1/lobby.png" width="560" alt="The lobby, with players hosting, idle, busy and playing, and a ping beside each">
+
+- **Hosting:** they're waiting for someone. Pick them and choose **Join**.
+- **Idle:** they're here but not hosting. You can still **challenge** them.
+- **Busy:** they don't want challenges right now.
+- **Playing:** they're in a match.
+
+Nobody about? Pick **Host a game** and go back to playing. The game tells you when someone wants to join.
+
+The ping is a guess from where you both are. Green is good (up to 60 ms), yellow is playable (up to 120), and red will
+feel laggy.
+
+When someone wants to play, you decide:
+
+<img src="https://github.com/gibletto/cvs2-naomi-dc/releases/download/1.0.0-rc1/challenge.png" width="560" alt="SuperKen from Europe wants to play: play, not now, ignore this session, ignore forever">
+
+If you pick **Not now**, they have to wait a bit before asking again. You can also ignore someone for this session or
+forever, and undo it later from the list. Don't want challenges at all? Turn **Challenges** off.
+
+After a match, you're both back in the lobby.
+
+### Private lobbies
+
+A private lobby is just for you and your friends. Nobody else can see it.
+
+<img src="https://github.com/gibletto/cvs2-naomi-dc/releases/download/1.0.0-rc1/private-lobby.png" width="560" alt="A private lobby with its six-letter code and the same code as a combo">
+
+1. In the lobby, pick **Private lobby**, then **Make one**.
+2. Give your friends the code. On a PC, Ctrl+C copies it.
+3. They pick **Private lobby** too, then **Enter a code**.
+
+**No keyboard? Every code is also a combo.** Pick **Enter a combo** and do the eight moves with your stick and
+buttons.
+
+<img src="https://github.com/gibletto/cvs2-naomi-dc/releases/download/1.0.0-rc1/enter-combo.png" width="560" alt="Entering a friend's combo, with four of the eight moves done">
+
+Up to 32 of you can be in there, and you stay in it between matches. It closes ten minutes after everyone has left, or
+after two hours with no matches and nobody new.
+
+### Relay or direct?
+
+**Connection** in the lobby is how your matches connect.
+
+| | Relay (the normal setting) | Direct |
+|---|---|---|
+| How it goes | through our server | straight from you to them |
+| Your IP address | hidden from the other player | they can see it, and you can see theirs |
+| Ping | a bit higher | as low as it gets |
+| Routers | works when a router would block you | a router can get in the way |
+
+If you live far apart, you may hardly notice the relay. If you live close together, you'll notice it more: two games
+in the same house had about 36 ms through the relay, and almost nothing without it. Rollback hides most of that.
+
+Direct is only used when you've **both** picked it, so only pick it with people you trust. If one of you is on Relay,
+you both get the relay. If the relay is ever down, the game asks you both before connecting directly.
+
+### During a match
+
+<img src="https://github.com/gibletto/cvs2-naomi-dc/releases/download/1.0.0-rc1/match.png" width="560" alt="A match, with both players' names and pings at the top">
+
+At the top you see:
+
+- both names
+- your ping
+- **R**: how many frames rollback just had to guess
+- **D**: your input delay, in frames
+
+F3 shows more, less or nothing. On the MiSTer, it's **On screen** on the Netplay page.
+
+To leave a match, press Escape. On the MiSTer, hold Start and Coin.
+
+### Match results and your privacy
+
+Finished games from the public lobby are listed on [decomp-lobby.com](https://decomp-lobby.com/games?game=cvs2), with
+stats for the fighters and grooves. You choose whether your name is on them. If you'd rather not, you're "Anonymous",
+though the player you fought still sees your name. Matches from a private lobby aren't listed: only the two who played
+can see them.
+
+We don't keep your email address, only a scrambled version of it. There's no chat, no ads and no tracking, and you can
+delete your account whenever you like. The rest is in the [privacy page](https://decomp-lobby.com/privacy).
+
+### Playing without the lobby
+
+You don't need to sign in for any of these. They're on the same **NETPLAY** page:
+
+- **On your own network:** one of you picks **Host**, and the other picks **Join on this network**.
+- **Over the internet:** the host sends the code on their screen to the other player, who picks **Join with code or
+  IP** (**Join with a code** on the MiSTer). If a router blocks them, their screen shows a code of its own for the
+  host to type in.
+
+You can see each other's IP address this way, unless the host uses a relay of their own. Only play with people you
+trust, and keep the code off your stream.
+
+### Which settings?
+
+Leave **Mode** on Rollback and **Input delay** on Auto. That suits most matches, near or far.
+
+Playing someone a long way off, and the characters jump about? Try **Auto (prefer delay)**. It feels a little heavier,
+but there's less jumping. Your input delay doesn't change the other player's game, so you can each pick your own.
+
+Every setting, and the command line, is in [PLAYING.md](port/dist/PLAYING.md#netplay). The MiSTer and the 3DS have their
+own pages: [MISTER.md](MISTER.md#netplay) and [3DS.md](3DS.md#netplay).
+
+### If something goes wrong
+
+Open an issue and attach the log: `cvs2.log` next to the game, or `games/cvs2/logs/last-run.log` on the MiSTer. Never
+attach `lobby.key`.
+
+## How it works
+
+The rest of this page is about the code.
+
+### An example
+
+Without the lobby, one player hosts, and the other joins with the code the host's screen shows:
 
 ```
 cvs2 --host
@@ -25,7 +169,7 @@ Here's what happens:
 On a LAN, `--join lan` finds the host by itself, so you don't need a code. A host can also go through a relay
 (`net_relay`) so neither player sees the other's address.
 
-## Where it lives
+### Where it lives
 
 - `port/net/net_play.c`: the session: the handshake, both kinds of play, the LAN search, the codes and the checks.
   It's built on [GekkoNet](https://github.com/HeatXD/GekkoNet), kept in `port/ext/gekkonet` (`VERSION.txt` lists our
@@ -34,6 +178,8 @@ On a LAN, `--join lan` finds the host by itself, so you don't need a code. A hos
 - `port/net/net_code.c`: room codes and STUN messages, tested and fuzzed by `test_net_code.c`.
 - `port/net/net_relay.c`: talking to a relay. `port/relay/cvs2_relay.c` is the relay itself, and `net_relay.h`
   describes how they talk.
+- `port/net/lobby.c`: the online lobby: signing in, who's there, challenges and private lobbies. `lobby_link.c` is its
+  connection to the server, `lobby_relay.c` its relay, and `port/sdl/lobby_view.c` draws its screens.
 - `port/net/net_report.c`: a lobby match's finished games as whole numbers, read once a frame can't be rolled back any more,
   so both sides get the same. `lobby_report.c` sends them.
 - `port/ext/monocypher`: [Monocypher](https://monocypher.org), for the keys (X25519) and encryption
@@ -45,7 +191,7 @@ On a LAN, `--join lan` finds the host by itself, so you don't need a code. A hos
   `port/ctr/ctr_net.c` with `ctr_netmenu.c` (3DS). Each fills in a `NET_FRONT` with its clock, its connecting screen
   and whether it can roll back.
 
-## Rollback and delay-based
+### Rollback and delay-based
 
 There are two ways to play:
 
@@ -60,7 +206,7 @@ the two delays. Both sides also need the same release and the same game data. In
 delay once, from the ping as the match starts: enough for the trip, with about half a frame to spare for a late
 packet. Off a wired LAN, packets often come late, and each one late pauses both sides.
 
-### Each side's own delay
+#### Each side's own delay
 
 In rollback, each side plays with its own delay, and it only changes its own rollbacks. GekkoNet keeps the two sides
 in step by comparing how far ahead each one is, and it counts each side's delay in that. So a side with 3 frames
@@ -87,7 +233,7 @@ if it's the faster one, it skips a frame now and then to stay level. A button pr
 the game waits on a late packet, counts in the next frame instead of being lost. In delay-based play it spreads those skips out
 evenly and adds a frame of delay to cover them.
 
-### Staying in step
+#### Staying in step
 
 Both sides have to work out every frame exactly the same way, or the two games drift apart. So floating-point maths
 is set up to behave the same on every machine, the same way the arcade's CPU does it. The game's timers count frames
@@ -99,7 +245,7 @@ which sound packs are loaded are part of the game's saved state. Replayed frames
 the sound is brought in line with what the game now expects: a song that only the corrected frames start begins a
 few frames late, and one you've already heard isn't started again.
 
-### Saving for rollback
+#### Saving for rollback
 
 To go back, rollback needs a saved copy of the game. It only saves what the game carries from one frame to the
 next in a fight, about 134 KB. The list of what that is (`state_min.c`) comes from memory traces of recorded
@@ -113,14 +259,14 @@ guesses miss, which matters on the MiSTer, where a save costs more than replayin
 drawn, since nobody sees them. With `net_saving = full` in `cvs2.cfg` (on both sides) it saves every frame played on a
 guess instead. Delay-based play never saves.
 
-### The checks
+#### The checks
 
 Every 16th frame, both sides make a checksum of the game's state and compare them. To keep it cheap, the sum is
 worked out a bit at a time over the next 15 frames. Delay-based play keeps a running sum instead. The checksum looks
 past things that differ harmlessly between machines, like where something sits in memory, so the same game sums the
 same on a PC, a MiSTer or a 3DS. If the sums ever differ, the match ends and says so.
 
-## Safety
+### Safety
 
 - Nothing from the network is loaded as game state or run by the game. The other side only sends checked handshake
   details, button presses and checksums. Saves are never read, written or sent.
@@ -140,18 +286,20 @@ same on a PC, a MiSTer or a 3DS. If the sums ever differ, the match ends and say
 The game runs as native code, so a player who found a way to steer it could reach your machine. Only button presses
 get through to it, but still: only play with people you trust, and use a relay to keep your address from them.
 
-## Finding each other
+### Finding each other
 
+- **Lobby:** both games are signed in to the lobby's server, which gives them a relay to meet at. If both players
+  chose direct, they swap join codes through the server instead.
 - **LAN:** the joining side calls out on the network (on the host's port, 7000), and a waiting host answers.
 - **Code:** a short code holding the host's internet address, port and key. Many routers only let the joiner in
   once the host has sent something their way, so the joiner also shows a code of its own for the host to enter.
 - **Address:** `IP:PORT`, on a LAN or VPN, or over the internet to a forwarded port with `net_open = on`.
-- **Relay:** `cvs2-relay` runs on any server and passes packets between the two players, so neither sees the other's
+- **A relay of your own:** `cvs2-relay` runs on any server and passes packets between the two players, so neither sees the other's
   address. Each host gets its own port on it, which goes into the host's code. It's built to shrug off floods and
   fake requests, and it doesn't log addresses. `tools/linux/relay.sh` builds it as one file for a 64-bit Linux
   server.
 
-## Testing
+### Testing
 
 Run two copies on one machine, each in its own folder with its own `cvs2.cfg`:
 

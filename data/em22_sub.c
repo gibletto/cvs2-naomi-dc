@@ -225,7 +225,7 @@ const Uint16 em22_sub_06[] = {
 	CMD_IF( IS_EM_AIR ),
 		CMD_SPECIAL( 0x0810 ),
 	CMD_ELSE,
-		CMD_IF( IS_EM_STAND ),
+		CMD_IF( IS_EM_CROUCH ),
 			CMD_SPECIAL( 0x0812 ),
 		CMD_ELSE,
 			CMD_SPECIAL( 0x0811 ),

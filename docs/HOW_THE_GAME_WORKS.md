@@ -146,6 +146,9 @@ again :
 Turbo works by sometimes running two frames of the fight and only drawing the second. At the first turbo setting,
 one frame in six gets an extra one. At the top setting, every other frame does.
 
+The fight's timers count the extra frames too, so they run out sooner with turbo on. The times in this guide are for
+turbo off: at the top setting, 15 seconds is really 10.
+
 ### `game_move_sub`
 
 Everything moves in a fixed order: the fighters first, then the hit check, the scroll and the camera, then shots and

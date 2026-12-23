@@ -196,7 +196,7 @@ const Uint16 em08_sub_07[] = {
 
 /* CMD_SUB( 8 ) */
 const Uint16 em08_sub_08[] = {
-	STAND_WAIT,
+	CROUCH_WAIT,
 	ANSWER_WAIT,
 	CMD_IF( IS_RANDOM_4 ),
 		CMD_SPECIAL( 0x0810 ),
@@ -222,7 +222,7 @@ const Uint16 em08_sub_09[] = {
 
 /* CMD_SUB( 10 ) */
 const Uint16 em08_sub_10[] = {
-	STAND_WAIT,
+	CROUCH_WAIT,
 	ANSWER_WAIT,
 	CMD_IF( IS_RANDOM_4 ),
 		CMD_SPECIAL( 0x0850 ),

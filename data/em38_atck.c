@@ -343,7 +343,7 @@ const Uint16 em38_atck_07[] = {
 
 const Uint16 em38_atck_08[] = {
 	0x0600,
-	CROUCH_WAIT,
+	STAND_WAIT,
 	CMD_IF( IS_NEAR( 80 ) ),
 		CMD_SPECIAL( 0x0850 ),
 	CMD_ELSE,

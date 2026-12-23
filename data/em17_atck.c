@@ -175,7 +175,7 @@ const Uint16 em17_atck_04[] = {
 			CMD_ATCK( 0x2404 ),
 		CMD_ENDIF,
 	CMD_ELSE,
-		STAND_WAIT,
+		CROUCH_WAIT,
 		CMD_WAIT( 60 ),
 		CMD_IF( IS_RANDOM ),
 			CMD_SPECIAL( 0x0810 ),

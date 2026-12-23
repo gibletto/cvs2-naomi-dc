@@ -1,5 +1,5 @@
 # The Linux build's toolchain: Debian bullseye's i386 gcc (glibc 2.31, which SteamOS and most of today's systems
-# run) and SDL 3.4.2, the Windows release's, built with its video and sound back ends loaded at run time, from its
+# run) and SDL 3.4.22, the Windows release's, built with its video and sound back ends loaded at run time, from its
 # own folder first (RUNPATH $ORIGIN: the AppImage carries libxkbcommon); ninja built with 64-bit file offsets, to
 # read a Docker Desktop folder from Windows (whose inode numbers pass 32 bits); the AppImage's i686 type-2 runtime
 # (static, FUSE 3) and squashfs-tools; fuse3 runs an AppImage in the container
@@ -19,8 +19,8 @@ RUN wget -q -O /tmp/ninja.tar.gz https://github.com/ninja-build/ninja/archive/re
     && mkdir /tmp/ninja && tar -xzf /tmp/ninja.tar.gz -C /tmp/ninja --strip-components=1 \
     && cd /tmp/ninja && CFLAGS=-D_FILE_OFFSET_BITS=64 python3 configure.py --bootstrap > /dev/null \
     && install -m 755 ninja /usr/local/bin/ninja && cd / && rm -rf /tmp/ninja /tmp/ninja.tar.gz
-RUN wget -q -O /tmp/sdl3.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-3.4.2/SDL3-3.4.2.tar.gz \
-    && echo "ef39a2e3f9a8a78296c40da701967dd1b0d0d6e267e483863ce70f8a03b4050c  /tmp/sdl3.tar.gz" | sha256sum -c \
+RUN wget -q -O /tmp/sdl3.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22.tar.gz \
+    && echo "60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427  /tmp/sdl3.tar.gz" | sha256sum -c \
     && mkdir /tmp/sdl3 && tar -xzf /tmp/sdl3.tar.gz -C /tmp/sdl3 --strip-components=1 \
     && setarch i686 cmake -S /tmp/sdl3 -B /tmp/sdl3/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_INSTALL_PREFIX=/opt/sdl3 -DCMAKE_INSTALL_RPATH='$ORIGIN' -DSDL_SHARED=ON -DSDL_STATIC=OFF \

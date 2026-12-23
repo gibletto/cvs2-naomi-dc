@@ -111,7 +111,7 @@ const Uint16 em25_sub_02[] = {
 /* CMD_SUB( 3 ) */
 const Uint16 em25_sub_03[] = {
 	CMD_IF( IS_EM_AIR ),
-		CMD_IF( IS_EM_JUMP_B ),
+		CMD_IF( IS_EM_JUMP_F ),
 			CMD_IF( IS_NEAR( 128 ) ),
 				CMD_SPECIAL( 0x0830 ),
 			CMD_ENDIF,

@@ -355,6 +355,7 @@ static void heard(char** w, int n) {
              : strcmp(w[1], "banned") == 0    ? "This account is banned"
              : strcmp(w[1], "signedout") == 0 ? "This device was signed out"
              : strcmp(w[1], "renamed") == 0   ? "Your player name was changed. See your account page"
+             : strcmp(w[1], "update") == 0    ? "Update the game to play online"
                                               : "The lobby closed the connection");
     }
 }

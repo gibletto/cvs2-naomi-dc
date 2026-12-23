@@ -158,7 +158,7 @@ const Uint16 em09_sub_09[] = {
 
 /* CMD_SUB( 10 ) */
 const Uint16 em09_sub_10[] = {
-	CMD_IF( IS_EM_STAND ),
+	CMD_IF( IS_EM_CROUCH ),
 		CMD_SPECIAL( 0x4820 ),
 	CMD_ELSE,
 		CMD_SPECIAL( 0x4810 ),

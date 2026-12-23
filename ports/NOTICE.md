@@ -40,7 +40,7 @@ zstd's (BSD-3-Clause, or GPLv2) and dr_flac (public domain, or MIT-0). Their lic
 
 `port/ext/gekkonet` is [GekkoNet](https://github.com/HeatXD/GekkoNet) (BSD-2-Clause), with zpp_bits (MIT), for
 netplay's sessions; it has local changes, listed in its `VERSION.txt`. `port/ext/monocypher` is
-[Monocypher](https://monocypher.org) (BSD-2-Clause or CC0), for netplay's encryption.
+[Monocypher](https://monocypher.org) 4.0.3 (BSD-2-Clause or CC0), for netplay's encryption.
 
 Capcom vs. SNK 2 and Capcom are trademarks of Capcom; SNK is a trademark of SNK Corporation. This project is not
 affiliated with or endorsed by Capcom, SNK or Sega.

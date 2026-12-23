@@ -2,9 +2,9 @@
 
 **AI Disclosure**:
 Yes, this used Claude.
-The names in here are Capcom's wherever they could be found, so blame them for `pl0c.c` and `pshl27_`. The US PS2
-version's program kept its symbols, which name about 9,700 of the routines and the fighters' files. The rest, and
-every struct and field, are ours, written in Capcom's style. Blame us for those.
+The names in here are Capcom's own wherever they could be found, even the odd ones like `pl0c.c` and `pshl27_`. The
+US PS2 version's program kept its symbols, which name about 9,700 of the routines and the fighters' files. The rest,
+and every struct and field, are ours, written in Capcom's style.
 
 ## What this is
 
@@ -32,7 +32,7 @@ own disc.
 It follows the Marvel vs. Capcom 2 decomp, which is for the same arcade board and compiler. It borrows that
 project's layout, style and tools, and its names where the two games share code.
 
-This is release 0.1. All three programs build exactly, and the ports play all three (the PSP only plays the
+All three programs build exactly, and the ports play all three (the PSP only plays the
 Dreamcast version).
 
 For a tour of how the game itself works (grooves, ratios, hit boxes, damage, how the computer plays), read
@@ -296,7 +296,7 @@ A few tips that should hold for other games too:
 
 ## Contributing
 
-Issues are turned off for now. They'll open once the first release has had time to settle.
+Found a mistake? Open an issue on GitHub.
 
 Everything has to keep matching exactly. After a change, build and check that the SHA-1 lines still match. If you
 change a file the Dreamcast shares, check `build.bat dc` too. The ports build from the same files.

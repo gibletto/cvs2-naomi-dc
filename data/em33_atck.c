@@ -247,7 +247,7 @@ const Uint16 em33_atck_06[] = {
 		CMD_ATCK( 0x4008 ),
 	CMD_ENDIF,
 	CMD_IF( IS_NEAR( 256 ) ),
-		STAND_WAIT,
+		CROUCH_WAIT,
 		CMD_IF( IS_NEAR( 128 ) ),
 			CMD_JUMP( 0x08a0, 0x0002, 20 ),
 		CMD_ELSE,

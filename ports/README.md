@@ -11,6 +11,7 @@ Marvel vs. Capcom 2 ports' code.
 To play on Windows, unzip a release, put the game's data in `roms/cvs2` and `disc` next to `cvs2.exe`, and run it.
 `PLAYING.md` has the keys and settings. Linux works the same way, with the `.AppImage`. The other machines have their
 own guides: [3DS.md](3DS.md), [PSP.md](PSP.md) (Dreamcast version only) and [MISTER.md](MISTER.md).
+[NETPLAY.md](NETPLAY.md) shows how to play online, with pictures.
 [OSC.md](OSC.md) covers sending the fight's state out to scoreboards and lights (PC, Linux and MiSTer).
 
 **No game data is included.** You need at least one of these:

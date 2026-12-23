@@ -176,7 +176,7 @@ const Uint16 em16_atck_06[] = {
 				COUNT_WAIT,
 				CMD_SPECIAL( 0x08b0 ),
 			CMD_ELSE,
-				CMD_IF( IS_EM_STAND ),
+				CMD_IF( IS_EM_CROUCH ),
 					CMD_IF( IS_RANDOM ),
 						CMD_ATCK( 0x2500 ),
 						CMD_SPECIAL( 0x08b0 ),
