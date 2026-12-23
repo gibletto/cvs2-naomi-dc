@@ -149,8 +149,11 @@ static void pace(void);
 /* after a jump to or from the test program, the Test button ignored until it is let go: the board's reboot took
    longer than a press, and the test program takes a press as its own */
 static int test_release;
+/* what is held as the lobby closes, ignored until it is let go: the press that answered it isn't the game's */
+static uint32_t lobby_release[2];
 
 static void read_input(void) {
+    int i;
     if (hunting) {
         if (!test_run) {
             HOST_INPUT pads;
@@ -180,6 +183,10 @@ static void read_input(void) {
     if (test_release) {
         test_release = input.test;
         input.test = 0;
+    }
+    for (i = 0; i < 2; i++) {
+        lobby_release[i] &= input.player[i];
+        input.player[i] &= ~lobby_release[i];
     }
 }
 
@@ -1412,7 +1419,8 @@ static int lobby_poll(void) {
         }
         ok = match_end();
     } else if (net_on() || lobby_state() != LOBBY_MATCHED) {
-        if (!net_on() && lobby_asked() != NULL && pause_not_now() == 0) {
+        /* over the test program too: its question can't wait */
+        if (!net_on() && lobby_asked() != NULL && (pause_not_now() == 0 || pause_not_now() == MISTER_PAUSE_TEST)) {
             lobby_show();
         }
         return 0;
@@ -1563,6 +1571,7 @@ int main(int argc, char** argv) {
             if (lobby_up) {
                 if (!mister_lobby_frame(frozen, &coin_req)) {
                     paused = lobby_up = 0;
+                    lobby_release[0] = lobby_release[1] = ~0u;
                 }
                 pace();
             } else

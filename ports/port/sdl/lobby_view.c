@@ -627,7 +627,10 @@ static void draw_about(const LOBBY_GAME* g) {
     if (g->version[0] == 0) {
         snprintf(line, sizeof line, "%s", doing[g->doing]);
     } else if (!lobby_same(g)) {
-        snprintf(line, sizeof line, "NEEDS THE SAME VERSION (THEIRS: %.10s)", g->version);
+        int newer = lobby_newer(g);
+        snprintf(line, sizeof line, newer > 0 ? "YOU NEED TO UPDATE (THEY HAVE %.10s)"
+                                  : newer < 0 ? "THEY NEED TO UPDATE (THEY HAVE %.10s)"
+                                              : "NEEDS THE SAME VERSION (THEIRS: %.10s)", g->version);
     } else {
         snprintf(line, sizeof line, "%s, %s, %s", doing[g->doing], edition(g->edition),
                  strcmp(g->mode, "delay") == 0 ? "NO ROLLBACK" : "ROLLBACK");

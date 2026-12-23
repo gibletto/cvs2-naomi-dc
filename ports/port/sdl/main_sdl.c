@@ -2342,7 +2342,7 @@ int main(int argc, char** argv) {
 #ifdef CVS2_NETPLAY
         if (!test_run && !net_on() && lobby_state() != LOBBY_OFF) {
             lobby_tick((double)SDL_GetTicks());
-            if (lobby_asked() != NULL && !menu_active()) {
+            if (lobby_asked() != NULL && menu_lobby_ready()) {
                 menu_open_lobby();
             }
             if (lobby_state() == LOBBY_MATCHED) {

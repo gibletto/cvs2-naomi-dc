@@ -18,7 +18,9 @@ void netmenu_top(void);                     /* the top row chosen */
 int menu_news_take(void);                   /* menu_sdl.c: up from the top row, to a newer release's news: 1 if there */
 int menu_news_chosen(void);                 /* its news chosen */
 void netmenu_mouse(int click, int line, int col);   /* the mouse on the tab: its button (0 a move), the line and column under it */
-void netmenu_open_lobby(int game);          /* the online lobby; game: leaving it goes to the game, not the tab */
+enum { LOBBY_FROM_TAB, LOBBY_FROM_GAME, LOBBY_FROM_MENU };
+/* the online lobby; from: where leaving it goes (from the tab, to the game while hosting) */
+void netmenu_open_lobby(int from);
 void netmenu_close(void);                   /* a match begins: none of its screens stay */
 int netmenu_in_lobby(void);                 /* its screens are up: they take every key */
 int netmenu_left(void);                     /* 1 once: the lobby was left for the game, so the menu closes */

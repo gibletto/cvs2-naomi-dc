@@ -455,6 +455,24 @@ int lobby_same(const LOBBY_GAME* g) {
     return g->version[0] == 0 || strcmp(g->version, CVS2_VERSION_STR[0] != 0 ? CVS2_VERSION_STR : "DEV") == 0;
 }
 
+/* 1.2.3 or 1.2.3-rc4 as four numbers, a release after its candidates; 0 for anything else */
+static int version_numbers(const char* v, int n[4]) {
+    char end;
+    n[3] = 9999;
+    return sscanf(v, "%4d.%4d.%4d%c", &n[0], &n[1], &n[2], &end) == 3 ||
+           sscanf(v, "%4d.%4d.%4d-rc%4d%c", &n[0], &n[1], &n[2], &n[3], &end) == 4;
+}
+
+int lobby_newer(const LOBBY_GAME* g) {
+    int theirs[4], ours[4], i;
+    if (!version_numbers(g->version, theirs) || !version_numbers(CVS2_VERSION_STR, ours)) {
+        return 0;
+    }
+    for (i = 0; i < 3 && theirs[i] == ours[i]; i++) {
+    }
+    return (theirs[i] > ours[i]) - (theirs[i] < ours[i]);
+}
+
 void lobby_join(int i) {
     char line[LINK_LINE];
     if (state != LOBBY_IN || i < 0 || i >= ngames || asking.id[0] != 0) {

@@ -268,8 +268,13 @@ static int threads(LINK* l) {
 }
 #else
 /* libcurl's, as its curl.h numbers them */
-enum { OPT_URL = 10002, OPT_CONNECT_ONLY = 141, OPT_CONNECTTIMEOUT = 78, OPT_NOSIGNAL = 99, OPT_ALPN = 226,
-       OPT_HTTP_VERSION = 84, HTTP_1_1 = 2, INFO_ACTIVESOCKET = 0x500000 + 44, CURL_AGAIN = 81, PING_MS = 45000 };
+enum { OPT_URL = 10002, OPT_CAINFO = 10065, OPT_CONNECT_ONLY = 141, OPT_CONNECTTIMEOUT = 78, OPT_NOSIGNAL = 99,
+       OPT_ALPN = 226, OPT_HTTP_VERSION = 84, HTTP_1_1 = 2, INFO_ACTIVESOCKET = 0x500000 + 44,
+       CURL_AGAIN = 81, PING_MS = 45000 };
+
+#ifdef CVS2_MISTER
+#define MISTER_CERTS "/etc/ssl/certs/cacert.pem"
+#endif
 
 typedef struct {
     void* curl;
@@ -440,7 +445,8 @@ static void* reader(void* arg) {
     LINK* l = arg;
     WIRE w;
     char url[120];
-    const char* why = "no connection to the lobby";
+    char why[60] = "no connection to the lobby";
+    int e;
     void* lib = dlopen("libcurl.so.4", RTLD_NOW | RTLD_LOCAL);
     void* (*init)(void) = NULL;
     int (*setopt)(void*, int, ...) = NULL;
@@ -462,7 +468,7 @@ static void* reader(void* arg) {
     }
     if (init == NULL || setopt == NULL || perform == NULL || getinfo == NULL || cleanup == NULL || w.send == NULL ||
         w.recv == NULL || (w.curl = init()) == NULL) {
-        why = "the lobby needs libcurl.so.4 on this system";
+        snprintf(why, sizeof why, "the lobby needs libcurl.so.4 on this system");
     } else {
         snprintf(url, sizeof url, "%s://%s:%d/", l->tls ? "https" : "http", l->host, l->port);
         setopt(w.curl, OPT_URL, url);
@@ -471,7 +477,16 @@ static void* reader(void* arg) {
         setopt(w.curl, OPT_NOSIGNAL, 1L);
         setopt(w.curl, OPT_ALPN, 0L);
         setopt(w.curl, OPT_HTTP_VERSION, (long)HTTP_1_1);
-        if (perform(w.curl) == 0 && getinfo(w.curl, INFO_ACTIVESOCKET, &w.sock) == 0) {
+#ifdef CVS2_MISTER
+        /* its libcurl looks for certificates one to a file, and the MiSTer has them all in this one */
+        if (access(MISTER_CERTS, R_OK) == 0) {
+            setopt(w.curl, OPT_CAINFO, MISTER_CERTS);
+        }
+#endif
+        e = perform(w.curl);
+        if (e != 0) {
+            snprintf(why, sizeof why, "no connection to the lobby (error %d)", e);
+        } else if (getinfo(w.curl, INFO_ACTIVESOCKET, &w.sock) == 0) {
             talk(l, &w);
         }
         cleanup(w.curl);        /* libcurl stays loaded: unloading it can upset its TLS library */

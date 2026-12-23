@@ -576,10 +576,20 @@ void menu_open_join(const char* code) {
     netmenu_open_code(code);
 }
 
+/* a player's question can come up: not over a control being set, a code being typed or the update's box */
+int menu_lobby_ready(void) {
+    return !open_ || (!netmenu_in_lobby() && !waiting && box == BOX_NONE &&
+                      !(page == PAGE_NETPLAY && netmenu_editing()));
+}
+
 void menu_open_lobby(void) {
+    if (open_) {        /* over the F1 menu, which comes back as it was */
+        netmenu_open_lobby(LOBBY_FROM_MENU);
+        return;
+    }
     open_ = 1, page = PAGE_NETPLAY, player = 0, row = 0, waiting = 0, news_on = 0;
     netmenu_open();
-    netmenu_open_lobby(1);
+    netmenu_open_lobby(LOBBY_FROM_GAME);
 }
 
 void menu_shut(void) {

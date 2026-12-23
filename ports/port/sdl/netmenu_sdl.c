@@ -287,7 +287,7 @@ static void act(int up, int down, int left, int right, int enter, int back) {
         row = (row + (up ? ROWS - 1 : 1)) % ROWS;
         note[0] = 0;
     } else if (enter && row == ROW_LOBBY) {
-        netmenu_open_lobby(0);
+        netmenu_open_lobby(LOBBY_FROM_TAB);
     } else if (enter && row == ROW_HOST) {
         start_host();
     } else if (enter && row == ROW_LAN) {
@@ -387,11 +387,11 @@ void netmenu_mouse(int click, int line, int col) {
 
 /* ---- the online lobby (lobby_view.c), over the whole menu ---- */
 
-static int in_lobby, left_lobby, from_game;
+static int in_lobby, left_lobby, opened_from;
 static char join_note[40];      /* the connecting screen's */
 
-void netmenu_open_lobby(int game) {
-    in_lobby = 1, from_game = game;
+void netmenu_open_lobby(int from) {
+    in_lobby = 1, opened_from = from;
     lobby_view_open();
 }
 
@@ -417,7 +417,7 @@ static void lobby_do(int up, int down, int left, int right, int ok, int back) {
     }
     if (!lobby_view_act(up, down, left, right, ok, back)) {
         in_lobby = 0;
-        left_lobby = from_game || lobby_hosting();      /* on with the game */
+        left_lobby = opened_from == LOBBY_FROM_GAME || (opened_from == LOBBY_FROM_TAB && lobby_hosting());
     }
 }
 

@@ -13,7 +13,8 @@
 int menu_active(void);
 int menu_event(const SDL_Event* e);         /* 1 when it took the event */
 void menu_open_join(const char* code);      /* netplay's page over the game, the code filled in */
-void menu_open_lobby(void);                 /* the online lobby over the game */
+void menu_open_lobby(void);                 /* the online lobby over the game, or over this menu */
+int menu_lobby_ready(void);                 /* it can open now */
 void menu_shut(void);                       /* a match begins: the menu closed, on any of its pages */
 void menu_open_update(int now);             /* the note at the start: a newer release is out; now: UPDATE NOW */
 enum { MENU_ASK_NONE, MENU_ASK_TEST, MENU_ASK_RESTART };

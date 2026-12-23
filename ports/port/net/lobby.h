@@ -47,6 +47,7 @@ const char* lobby_room(void);               /* its code, or "" in the public one
 int lobby_games(void);                      /* the others there: in the order above */
 const LOBBY_GAME* lobby_game(int i);
 int lobby_same(const LOBBY_GAME* g);        /* its version is this one's */
+int lobby_newer(const LOBBY_GAME* g);       /* 1: its version is newer than this one's, -1: older, 0: can't say */
 void lobby_host(int on);                    /* this side's game listed, or taken off */
 int lobby_hosting(void);
 void lobby_relist(void);                    /* a setting changed: the others hear of it once it stays put */
