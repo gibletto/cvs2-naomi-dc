@@ -157,6 +157,7 @@ int net_quit_asked(void) {
 static int back_to_game;
 
 static void front_tell(const char* text) {
+    lobby_meet_leave();
     net_said(text, back_to_game);
 }
 

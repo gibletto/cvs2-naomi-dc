@@ -1281,6 +1281,12 @@ void CS_ConfigSet( void )
 	Sys->pass_lv = conf_pass_lv ;
 	Sys->pass_open = conf_pass_lv_get( Sys->pass_lv ) ;
 	if( !Sys->pass_open ) Sys->battle_type = BATTLE_RATIO ;
+#ifdef HOST_PORT
+	if( host_match_type >= 0 ){
+		if( host_match_type && !Sys->pass_open ) Sys->pass_open = 2 ;
+		Sys->battle_type = host_match_type == 1 ? BATTLE_3ON3 : host_match_type == 2 ? BATTLE_SINGLE : BATTLE_RATIO ;
+	}
+#endif
 	Sys->adjust_flag = 0 ;
 }
 

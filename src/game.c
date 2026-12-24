@@ -357,6 +357,9 @@ static Sint8 same_em_check( Sint8 no, Sint8 side, Sint8 kind )
 /****************************************************************/
 void BossModeCk( PLAYER_WORK *pl )
 {
+#ifdef HOST_PORT
+	if( host_boss_rush ) pl->code_flag = 1 ;
+#endif
 #ifdef TARGET_DC
 	if( OPTION_OPEN( code_open ) ){
 		if( ( Psw[pl->pl_id].new & KEY_BUTTON ) == ( KEY_LP | KEY_MP ) ) pl->code_flag = 1 ;

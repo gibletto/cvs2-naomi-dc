@@ -9,7 +9,7 @@
  *   middle SECONDS PORT HOST LEVEL  a hostile peer: the joining side joins 127.0.0.1:PORT, this joins HOST, and the
  *                                   game's packets pass through it, opened and sealed again. LEVEL 0 passes them as
  *                                   they are. 1 adds copies, stale ones, ones held back, and on the wire forged, cut,
- *                                   repeated and oversized packets and floods: the pair still finishes the same. 2
+ *                                   repeated and oversized packets, hostile shared colours and floods: the pair still finishes the same. 2
  *                                   also sends changed copies, and now and then changes a packet itself: the pair
  *                                   may stop, but must not crash or hang.
  *
@@ -38,7 +38,7 @@
 
 /* net_play.c's packets */
 #define PROTO 14
-enum { M_HELLO = 1, M_WELCOME, M_REFUSE, M_READY = 6, M_GO, M_DATA, M_FIND, M_HERE, M_PUNCH };
+enum { M_HELLO = 1, M_WELCOME, M_REFUSE, M_READY = 6, M_GO, M_DATA, M_FIND, M_HERE, M_PUNCH, M_STATS, M_SHARE, M_SHARE_GOT };
 #define HELLO_SIZE 103
 #define WELCOME_SIZE 103
 #define WELCOME_MAC 87
@@ -705,6 +705,20 @@ static void pass(SIDE* from, SIDE* to, const u8* p, int n) {
     }
 }
 
+/* a piece of the players' shared colours as a hostile player could send it: any slot, number, size and bytes */
+static void bad_share(SIDE* to) {
+    u8 b[5 + 400];
+    int n = chance(500) ? 7 + 3 + 30 * (int)rnd(7) : 5 + (int)rnd(400);
+    memcpy(b, "CVS2", 4);
+    b[4] = chance(900) ? M_SHARE : M_SHARE_GOT;
+    fill(b + 5, n - 5);
+    b[5] = chance(900) ? b[5] % 4 : b[5];
+    if (n >= 10 && chance(800)) {
+        b[7] %= 48, b[8] %= 8, b[9] = (u8)((1 << (n - 10) / 30) - 1);
+    }
+    sealed_send(to, b, n);
+}
+
 static int middle(double seconds, unsigned short port, const char* host_text) {
     static u8 p[UDP_MOST + 1];
     static SIDE j, h;       /* the joining side, which joins this; the host, which this joins */
@@ -746,6 +760,9 @@ static int middle(double seconds, unsigned short port, const char* host_text) {
             int k;
             for (k = 0; k < 2000; k++) {
                 forge(chance(500) ? &j : &h);
+            }
+            for (k = 0; k < 200; k++) {
+                bad_share(chance(500) ? &j : &h);
             }
             flood = t + 4000;
         }

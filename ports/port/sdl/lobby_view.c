@@ -11,12 +11,13 @@
 #include "menu_font.h"
 #include "menu_look.h"
 #include "menu_words.h"
+#include "naomi_host.h"
 #include "naomi_input.h"
 #include "net_opts.h"
 #include "qr.h"
 
-enum { SCALE = 2, CW = 6 * SCALE, LEFT = 32, TOP = 16, HOST_Y = 68, ROOM_Y = 90, LIST_Y = 138, ROW_H = 22, SHOWN = 6,
-       OPT_Y = 298, GUARD_MS = 800 };
+enum { SCALE = 2, CW = 6 * SCALE, LEFT = 32, TOP = 16, HOST_Y = 68, ROOM_Y = 90, LIST_Y = 138, ROW_H = 22, SHOWN = 5,
+       OPT_Y = 276, GUARD_MS = 800 };
 
 #ifdef CVS2_MISTER
 #define OK "BUTTON-1"
@@ -82,13 +83,28 @@ static const char* edition(const char* e) {
     return strcmp(e, "dc") == 0 ? "DC" : strcmp(e, "dcen") == 0 ? "DC EN" : strcmp(e, "us") == 0 ? "US" : "ARCADE";
 }
 
+/* the arcade's match type, or "" for the Dreamcast version and a game too old to say */
+static const char* match_name(const LOBBY_GAME* g) {
+    return strstr(g->tags, "3on3") != NULL ? "3 ON 3" : strstr(g->tags, "single") != NULL ? "SINGLE"
+           : strstr(g->tags, "ratio") != NULL ? "RATIO" : "";
+}
+
+static int bosses(const LOBBY_GAME* g) {
+    return strstr(g->tags, "bosses") != NULL;
+}
+
 void lobby_view_open(void) {
     row = top = 0, row_id[0] = about_id[0] = 0, room_box = ROOM_SHUT;
     over_game = lobby_asked() != NULL;
     lobby_open();
 }
 
-enum { OPT_MODE = 1, OPT_DELAY, OPT_CHALLENGES, OPT_DIRECT, OPTS = OPT_DIRECT };
+enum { OPT_MATCH = 1, OPT_BOSSES, OPT_MODE, OPT_DELAY, OPT_CHALLENGES, OPT_DIRECT, OPTS = OPT_DIRECT };
+
+/* the arcade's match type, which the Dreamcast version hasn't got: -1 */
+static int match_type(void) {
+    return game_offer() > GAME_0008 ? -1 : config_match_type() > 0 ? config_match_type() : 0;
+}
 
 static int option(void) {
     return row >= FIRST + lobby_games() ? row - FIRST - lobby_games() + 1 : 0;
@@ -289,6 +305,7 @@ static const char* direct_help(void) {
 static void draw_list(void) {
     int i, n = lobby_games(), hosting = lobby_hosting(), at = row < FIRST ? 0 : row - FIRST + 1 > n ? n : row - FIRST + 1;
     int private = lobby_room()[0] != 0;
+    static const char* const kinds[HOST_MATCHES] = { "RATIO", "3 ON 3", "SINGLE" };
     char line[128], title[128];
     const LOBBY_GAME* on = row >= FIRST && row < FIRST + n ? lobby_game(row - FIRST) : NULL;
     top = at - 1 < top ? (at > 0 ? at - 1 : 0) : at > top + SHOWN ? at - SHOWN : top;
@@ -329,6 +346,7 @@ static void draw_list(void) {
     for (i = top; i < n && i < top + SHOWN; i++) {
         const LOBBY_GAME* g = lobby_game(i);
         int y = LIST_Y + 2 + (i - top) * ROW_H;
+        char kind[40];
         static const char* const doing[] = { "HOSTING", "IDLE", "BUSY", "PLAYING" };
         uint32_t c = !lobby_same(g) || g->doing > LOBBY_IDLE || g->ignored != IGNORE_NO ? LOOK_OFF
                      : FIRST + i == row                          ? LOOK_PICK
@@ -342,8 +360,11 @@ static void draw_list(void) {
         say(LEFT + 16 * CW, y, g->ignored != IGNORE_NO ? "IGNORED" : doing[g->doing], c);
         if (g->version[0] != 0) {
             snprintf(line, sizeof line, "V%.10s", g->version);
-            say(LEFT - 5 + 24 * CW, y, edition(g->edition), c);
-            say(LEFT - 10 + 31 * CW, y, !lobby_same(g) ? line : strcmp(g->mode, "delay") == 0 ? "DELAY" : "ROLLBACK", c);
+            /* what they'd play: +B when the bosses can be picked. Japanese has shorter words before it and longer after */
+            snprintf(kind, sizeof kind, "%s%s", tr(match_name(g)[0] != 0 ? match_name(g) : edition(g->edition)),
+                     bosses(g) ? "+B" : "");
+            menu_text(dst, dst_w, dst_h, LEFT - 5 + 24 * CW - (words_japanese() ? 20 : 0), y, kind, c, SCALE);
+            say(LEFT - 1 + 32 * CW + (words_japanese() ? -13 : 7), y, !lobby_same(g) ? line : strcmp(g->mode, "delay") == 0 ? "DELAY" : "ROLLBACK", c);
         }
         if (g->ping > 0) {
             int ping = g->ping > 999 ? 999 : g->ping;
@@ -356,11 +377,15 @@ static void draw_list(void) {
         }
     }
     look_box(dst, dst_w, dst_h, LEFT - 10, OPT_Y - 16, dst_w - 10, OPT_Y + OPTS * ROW_H, LOOK_NETPLAY, "YOUR SETTINGS");
+    draw_option(OPT_MATCH, "MATCH TYPE", match_type() < 0 ? "ARCADE ONLY" : kinds[match_type()]);
+    draw_option(OPT_BOSSES, "UNLOCK BOSSES", host_unlock ? "ON" : "OFF");
     draw_option(OPT_MODE, "MODE", net_opt_mode());
     draw_option(OPT_DELAY, "INPUT DELAY", net_opt_delay());
     draw_option(OPT_CHALLENGES, "CHALLENGES", net_opt_challenges() ? "ON" : "OFF");
     draw_option(OPT_DIRECT, "CONNECTION", net_opt_direct() ? "DIRECT" : "RELAY");
-    say(LEFT, dst_h - 78, on != NULL && lobby_direct_better(on) ? direct_help()
+    say(LEFT, dst_h - 58, on != NULL && lobby_direct_better(on) ? direct_help()
+                          : option() == OPT_MATCH  ? "THE HOST'S CHOICE IS USED"
+                          : option() == OPT_BOSSES ? "WHEN YOU HOST, BOTH PLAYERS CAN PICK THE BOSSES"
                           : option() == OPT_MODE    ? net_opt_mode_help()
                           : option() == OPT_DELAY ? net_opt_delay_help()
                           : option() == OPT_CHALLENGES ? (net_opt_challenges() ? "OTHERS CAN ASK YOU TO PLAY WHEN YOU'RE NOT HOSTING"
@@ -677,7 +702,7 @@ static void draw_question(void) {
 static void draw_about(const LOBBY_GAME* g) {
     static const char* const doing[] = { "HOSTING", "IDLE", "BUSY", "PLAYING" };
     const char* help[3] = { NULL, NULL, NULL };
-    char line[128];
+    char line[128], tags[64];
     if (g->version[0] == 0) {
         snprintf(line, sizeof line, "%s", doing[g->doing]);
     } else if (!lobby_same(g)) {
@@ -686,7 +711,9 @@ static void draw_about(const LOBBY_GAME* g) {
                                   : newer < 0 ? "THEY NEED TO UPDATE (THEY HAVE %.10s)"
                                               : "NEEDS THE SAME VERSION (THEIRS: %.10s)"), g->version);
     } else {
-        snprintf(line, sizeof line, tr("%s, %s, %s"), tr(doing[g->doing]), tr(edition(g->edition)),
+        snprintf(tags, sizeof tags, "%s%s%s%s%s", tr(edition(g->edition)), match_name(g)[0] != 0 ? ", " : "",
+                 tr(match_name(g)), bosses(g) ? ", " : "", bosses(g) ? tr("BOSSES") : "");
+        snprintf(line, sizeof line, tr("%s, %s, %s"), tr(doing[g->doing]), tags,
                  tr(strcmp(g->mode, "delay") == 0 ? "DELAY" : "ROLLBACK"));
     }
     if (g->doing <= LOBBY_IDLE && lobby_same(g) && lobby_direct_better(g)) {
@@ -868,6 +895,13 @@ int lobby_view_act(int up, int down, int left, int right, int ok, int back) {
         row_find();
         if (up || down) {
             row_set((row + (up ? n - 1 : 1)) % n);
+        } else if ((left || right || ok) && option() == OPT_MATCH) {
+            if (match_type() >= 0) {
+                config_set("match_type", host_match_names[(match_type() + (left ? HOST_MATCHES - 1 : 1)) % HOST_MATCHES]);
+            }
+        } else if ((left || right || ok) && option() == OPT_BOSSES) {
+            host_unlock = !host_unlock;
+            config_set("unlock", host_unlock ? "all" : "off");
         } else if ((left || right || ok) && option() == OPT_MODE) {
             net_opt_mode_turn();
             lobby_relist();

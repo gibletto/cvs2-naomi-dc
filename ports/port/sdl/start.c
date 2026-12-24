@@ -216,6 +216,11 @@ static const struct {
     { "unlock", "earned", ON_PSP, NEEDS_ANY,
       "Shin Akuma, God Rugal, the hidden stages and the options' secrets in every game: all, or earned (as won).\n"
       "The memory card keeps only what you really won" },
+    { "match_type", "ratio", ON_PC | ON_HELD, NEEDS_ARC,
+      "The arcade's match type: ratio (teams that share 4 points), 3on3 (three each, all equal) or single (one each,\n"
+      "first to two rounds). In netplay the host's counts" },
+    { "boss_rush", "off", ON_ALL, NEEDS_ANY,
+      "One player's games are against the bosses, with no continues: on or off. On the Dreamcast, in arcade mode" },
     { "sound_limit", "off", ON_PC, NEEDS_ANY,
       "The sound kept within range where loud voices meet the music: on, or off for the board's own mix, which clips\n"
       "there (F1's SOUND LIMIT sets it too)" },
@@ -299,8 +304,13 @@ static const struct {
     { "log", "on", ON_PC, NEEDS_ANY,
       "The log of each run, cvs2.log, for a bug report: on or off. Off writes no log and no crash dump, and leaves the\n"
       "old ones as they are. Saves and settings are still saved" },
+    { "custom_colors", "all", ON_PC | ON_MISTER, NEEDS_ANY,
+      "Your own colours for the fighters, from indexed PNGs in the palettes folder beside this file: iori-hp.png is\n"
+      "Iori's picked with heavy punch (lp, mp, hp, lk, mk, hk, ppp or kkk), iori.png his for the other buttons.\n"
+      "all, mine (not the computer's fighters, or the other player's in netplay) or off. F4 changes it; on the MiSTer,\n"
+      "Palettes on the OSD's Game settings" },
     { "update_check", "on", ON_PC, NEEDS_ANY,
-      "Whether a newer release is out: on or off. At most once a day, at the start, it asks GitHub for the latest\n"
+      "Whether a newer release is out: on or off. At each start it asks GitHub for the latest\n"
       "release's version (GitHub sees your IP address). A newer one shows in F1 with UPDATE NOW. Nothing is downloaded\n"
       "unless you pick that; then the release's package is checked against its signature before it's used" },
     { "menu_language", "auto", ON_PC | ON_MISTER, NEEDS_ANY,
@@ -513,6 +523,28 @@ int host_country_parse(const char* s) {
         }
     }
     return -1;
+}
+
+/* the arcade's match types, cvs2.cfg's match_type words */
+const char* const host_match_names[HOST_MATCHES] = { "ratio", "3on3", "single" };
+
+/* CVS2_MATCH, or cvs2.cfg's match_type (not in a test run); -1 when it isn't set: the test menu's */
+int config_match_type(void) {
+    const char* v = getenv("CVS2_MATCH") != NULL ? getenv("CVS2_MATCH")
+                    : getenv("CVS2_FRAMES") == NULL ? config_get("match_type")
+                                                    : NULL;
+    int i;
+    for (i = 0; v != NULL && i < HOST_MATCHES; i++) {
+        if (word_is(v, host_match_names[i])) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+int config_boss_rush(void) {
+    return getenv("CVS2_BOSS") != NULL ? atoi(getenv("CVS2_BOSS")) != 0
+                                       : getenv("CVS2_FRAMES") == NULL && config_flag("boss_rush", "on", "off", 0);
 }
 
 /* for the menus' REGION */
@@ -1519,8 +1551,10 @@ int start_game(void) {
     } else {
         host_freeplay = getenv("CVS2_FRAMES") == NULL && config_flag("freeplay", "on", "off", 0);
     }
+    host_match_type = config_match_type();
+    host_boss_rush = config_boss_rush();
 #ifdef CVS2_NETPLAY
-    net_settings(&host_unlock, &host_freeplay, NULL);
+    net_settings(&host_unlock, &host_freeplay, NULL, &host_match_type, &host_boss_rush);
 #endif
     /* the limiter: CVS2_SNDLIMIT, or cvs2.cfg's sound_limit = on or off (not in a test run), or the host's default */
     if (getenv("CVS2_SNDLIMIT") != NULL) {
@@ -1561,7 +1595,7 @@ int start_game(void) {
             host_arcade.country = HOST_COUNTRY_AUTO;
         }
 #ifdef CVS2_NETPLAY
-        net_settings(NULL, NULL, &host_arcade.country);     /* the host's */
+        net_settings(NULL, NULL, &host_arcade.country, NULL, NULL);     /* the host's */
 #endif
         host_log("country: %s", host_arcade.country == HOST_COUNTRY_AUTO ? "auto, the disc's"
                                                                          : host_country_names[host_arcade.country]);

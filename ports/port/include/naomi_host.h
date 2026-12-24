@@ -60,6 +60,9 @@ typedef struct {
     uint8_t combo_most;                     /* the hits of the round's longest combo */
     int8_t team_no, team_cnt;               /* the member fighting, 0 the first, of how many */
     int8_t team_type[4], team_ratio[4];     /* the members in the order they fight, and their ratios (1 to 4) */
+    int8_t pl_color;                        /* the colour picked: 0 to 7, 8 the Dreamcast's edited one */
+    int8_t member_type[4], member_color[4]; /* the team in the order picked, and their colours, -1 none yet */
+    const uint16_t* colors;                 /* its file's colours: 8 sets of 6 rows of 16 (custom_color.c), NULL before one is loaded */
 } HOST_FIGHTER;
 
 typedef struct {
@@ -100,6 +103,10 @@ enum { HOST_COUNTRY_AUTO, HOST_COUNTRY_USA, HOST_COUNTRY_JAPAN, HOST_COUNTRY_EXP
        HOST_COUNTRY_AUSTRALIA, HOST_COUNTRIES };
 extern const char* const host_country_names[HOST_COUNTRIES];   /* the words above, in HOST_COUNTRY_ order */
 int host_country_parse(const char* s);      /* a HOST_COUNTRY_, or -1 for anything else */
+enum { HOST_MATCHES = 3 };
+extern const char* const host_match_names[HOST_MATCHES];
+int config_match_type(void);                /* cvs2.cfg's match_type, or -1 (unset) */
+int config_boss_rush(void);
 int config_country(void);                   /* cvs2.cfg's country, which the next start takes (auto if unset) */
 /* what the restarts leave as it is (restart.c, outside the host's data): the disc asked for (a front end's version
    setting; NAOMI_AUTO takes the one found, GDL-0007A when both are there), the arcade's two games, and the one
@@ -189,6 +196,8 @@ extern uint32_t host_frame_us;      /* netplay: each frame's length for the game
 extern int host_saves_off;          /* netplay: no save read or written; both sides start from the game's defaults */
 extern int host_unlock;             /* unlock = all */
 extern int host_freeplay;           /* freeplay = on */
+extern int host_match_type;         /* match_type, the arcade's: 0 ratio, 1 3 on 3, 2 single, -1 the test menu's */
+extern int host_boss_rush;          /* boss_rush = on */
 void host_set_freeplay(int on);     /* and switched while the game runs */
 void* host_user_eeprom(void);       /* the game's settings, as the EEPROM keeps them (nl_am.c), or NULL */
 void* host_user_backup(void);       /* and its book-keeping, as the backup memory does */

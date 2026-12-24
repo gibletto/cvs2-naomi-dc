@@ -15,6 +15,8 @@ HOST_ARCADE host_arcade;
 /* the front end's settings, here so that the switch to the test program and back keeps them */
 int host_freeplay;
 int host_unlock;    /* the Dreamcast's bosses and hidden stages open for each game (o_sub1.c), never saved */
+int host_match_type = -1;   /* the arcade's match: 0 ratio, 1 3 on 3, 2 single; -1 the test menu's */
+int host_boss_rush;         /* one player's games against the bosses */
 uint32_t host_tex_serials;
 /* the log's file and the crumb hook, set before the host is kept: here, a restart doesn't clear them */
 FILE* host_log_file;    /* a copy of the log, written as it goes (the PC's cvs2.log) */

@@ -21,7 +21,9 @@
 #include "menu_look.h"
 #include "menu_words.h"
 #include "snd.h"
+#include "test_settings.h"
 #include "update_check.h"
+#include "custom_color.h"
 #ifdef CVS2_NETPLAY
 #include "netplay.h"
 #include "netmenu_sdl.h"
@@ -56,9 +58,11 @@ enum {
     PAGES
 };
 enum {
-    ROW_DEFAULTS = ACTIONS, ROW_RENDERER, ROW_PICTURE, ROW_SPRITES, ROW_HUD, ROW_SCALE, ROW_FULL, ROW_RATE, ROW_VSYNC,
-    ROW_VRR, ROW_SOUND, ROW_OUTPUT, ROW_MODE, ROW_VOLUME, ROW_WORDS, ROW_FREEPLAY, ROW_UNLOCK,
+    ROW_DEFAULTS = ACTIONS, ROW_RENDERER, ROW_PICTURE, ROW_SPRITES, ROW_HUD, ROW_COLORS, ROW_SCALE, ROW_FULL,
+    ROW_RATE, ROW_VSYNC, ROW_VRR, ROW_SOUND, ROW_OUTPUT, ROW_MODE, ROW_VOLUME, ROW_WORDS, ROW_FREEPLAY, ROW_UNLOCK,
+    ROW_BOSS,
 #ifdef CVS2_ARCADE
+    ROW_MATCH,
     ROW_REGION,
 #endif
 #ifdef CVS2_DC
@@ -67,7 +71,7 @@ enum {
 #ifdef CVS2_US
     ROW_DISC,
 #endif
-    ROW_TEST, ROW_RESTART, ROW_UPDATE, ROW_DONE, ROW_EXIT, ROWS
+    ROW_TEST, ROW_RESTART, ROW_UPDATE, ROW_CHECK, ROW_DONE, ROW_EXIT, ROWS
 };
 
 /* the scaling (main_sdl.c's) and the borders round a picture smaller than the window */
@@ -99,8 +103,12 @@ static void change_scale(int way) {
     scale_set(scales[now].mode);
 }
 
-/* a row left out: the sound's mode but on Windows; the Dreamcast's language with no English patch there */
+/* a row left out: the sound's mode but on Windows; the Dreamcast's language with no English patch there; the
+   update's check in a build without a version */
 static int row_hidden(int a) {
+    if (a == ROW_CHECK) {
+        return !update_can_ask();
+    }
 #ifdef CVS2_DC
     return (a == ROW_MODE && sdl_audio_mode() < 0) || (a == ROW_LANGUAGE && !host_english_found);
 #else
@@ -131,12 +139,17 @@ static int netting(void) {
 #endif
 }
 
+/* a newer release, not in netplay */
+static int news_shown(void) {
+    return update_newer() != NULL && !netting();
+}
+
 static int row_off(int a) {
     if (a == ROW_RATE) {
         return netting();
     }
 #ifdef CVS2_ARCADE
-    if (a == ROW_REGION) {
+    if (a == ROW_REGION || a == ROW_MATCH) {
         return !arcade();
     }
 #endif
@@ -148,7 +161,8 @@ static const char* group(int a) {
     return a == ROW_RENDERER     ? "SCREEN"
            : a == ROW_RATE       ? "TIMING"
            : a == ROW_SOUND      ? "SOUND"
-           : a == ROW_WORDS      ? "GAME"
+           : a == ROW_WORDS      ? ""      /* the menus' language, not the game's */
+           : a == ROW_FREEPLAY   ? "GAME"
            : a == ROW_UPDATE     ? "UPDATES"
            : a == ROW_DONE       ? ""
                                  : NULL;
@@ -274,6 +288,12 @@ static void change_unlock(void) {
     config_set("unlock", host_unlock ? "all" : "off");
 }
 
+/* one player's games against the bosses, from the next game on */
+static void change_boss(void) {
+    host_boss_rush = !host_boss_rush;
+    config_set("boss_rush", host_boss_rush ? "on" : "off");
+}
+
 /* the sound's limiter (aica.c), at once, kept in cvs2.cfg as sound_limit; off by default, the board's mix exactly */
 static void change_sound(void) {
     aica_set_limit(!aica_limit());
@@ -364,7 +384,7 @@ static int language_waiting(void) {
 /* a row whose change waits for a restart: its "*", and "(NEW)" while the change waits */
 static int row_star(int a) {
 #ifdef CVS2_ARCADE
-    if (a == ROW_REGION) {
+    if (a == ROW_REGION || a == ROW_MATCH) {
         return 1;
     }
 #endif
@@ -386,6 +406,9 @@ static int row_new(int a) {
 #ifdef CVS2_ARCADE
     if (a == ROW_REGION) {
         return region_waiting();
+    }
+    if (a == ROW_MATCH) {
+        return arcade() && test_match_waiting();
     }
 #endif
 #ifdef CVS2_DC
@@ -473,6 +496,8 @@ static const char* rate_name(void) {
     return text;
 }
 
+enum { VALUE = 15 };     /* the column the values start in */
+
 static const char* setting(int a, char* buf, size_t size) {
     size_t i;
     if (a == ROW_RENDERER) {
@@ -501,17 +526,21 @@ static const char* setting(int a, char* buf, size_t size) {
                  fullscreen_kind() == FULL_EXCLUSIVE ? "" : tr("  (EXCLUSIVE ONLY)"));
     } else if (a == ROW_WORDS) {
         snprintf(buf, size, "%s", words_japanese() ? "日本語" : "ENGLISH");
+    } else if (a == ROW_COLORS) {
+        snprintf(buf, size, "%s", tr(custom_color_word()));
     } else if (a == ROW_FREEPLAY) {
         snprintf(buf, size, "%s", tr(host_freeplay ? "ON" : "OFF"));
     } else if (a == ROW_UNLOCK) {
         snprintf(buf, size, "%s", tr(host_unlock ? "ON" : "OFF"));
+    } else if (a == ROW_BOSS) {
+        snprintf(buf, size, "%s", tr(host_boss_rush ? "ON" : "OFF"));
     } else if (a == ROW_UPDATE) {
         snprintf(buf, size, "%s", tr(update_remind() ? "ON" : "OFF"));
     } else if (a == ROW_SOUND) {
         snprintf(buf, size, "%s", tr(aica_limit() ? "ON" : "OFF"));
     } else if (a == ROW_OUTPUT) {
         /* N/A: not there or didn't open, the default playing; cut to the screen's width */
-        int fit = dst_w - LEFT - LEFT / 2 - (14 + 4) * CW, cut;
+        int fit = dst_w - LEFT - LEFT / 2 - (VALUE + 4) * CW, cut;
         char name[200];
         snprintf(name, sizeof name, "%s%s", sdl_audio_on_default() ? tr("N/A: ") : "", tr(output()));
         cut = menu_clip(name, fit, SCALE);
@@ -527,6 +556,9 @@ static const char* setting(int a, char* buf, size_t size) {
     } else if (a == ROW_VOLUME) {
         snprintf(buf, size, "%3d", snd_volume());     /* three wide, so the meter after it stays put */
 #ifdef CVS2_ARCADE
+    } else if (a == ROW_MATCH) {
+        static const char* const kinds[HOST_MATCHES] = { "RATIO", "3 ON 3", "SINGLE" };
+        snprintf(buf, size, "%s", tr(kinds[test_setting(TS_BATTLE)]));
     } else if (a == ROW_REGION && config_country() == HOST_COUNTRY_AUTO && arcade()) {
         /* auto: the disc's, GDL-0008 the USA's, GDL-0007A Japan's */
         snprintf(buf, size, "%s", tr(naomi_rom_version() == NAOMI_0008 ? "auto (usa)" : "auto (japan)"));
@@ -651,9 +683,12 @@ static const char* row_name(int a) {
     case ROW_MODE: return tr_in("sound", "MODE");
     case ROW_VOLUME: return "VOLUME";
     case ROW_WORDS: return "LANGUAGE/言語";      /* the same in both, so either player finds it */
+    case ROW_COLORS: return "PALETTES";
     case ROW_FREEPLAY: return "FREE PLAY";
-    case ROW_UNLOCK: return "UNLOCK ALL";
+    case ROW_UNLOCK: return "UNLOCK BOSSES";
+    case ROW_BOSS: return "BOSS RUSH";
 #ifdef CVS2_ARCADE
+    case ROW_MATCH: return "MATCH TYPE*";
     case ROW_REGION: return "REGION*";
 #endif
 #ifdef CVS2_DC
@@ -665,6 +700,7 @@ static const char* row_name(int a) {
     case ROW_TEST: return "TEST MENU";
     case ROW_RESTART: return changes_waiting() ? "RESTART TO TAKE THE CHANGES" : "RESTART THE GAME";
     case ROW_UPDATE: return "REMIND ME";
+    case ROW_CHECK: return news_shown() ? tr_in("settings", "UPDATE NOW") : "CHECK NOW";
     case ROW_DONE: return tr_in("settings", "DONE");
     default: return "EXIT THE GAME";
     }
@@ -673,7 +709,7 @@ static const char* row_name(int a) {
 /* ---- the drawing: each group in a box of its colour, its name in the box's top line; the gap line before a group
    holds the box above's bottom line. The mouse finds the rows by the same lines ---- */
 
-enum { BOX_LEFT = LEFT - 10, VALUE = 14 };
+enum { BOX_LEFT = LEFT - 10 };
 
 static const char* const page_names[PAGES] = {
     "CONTROLS", "SETTINGS", "DISPLAY", "SOUND",
@@ -722,11 +758,6 @@ static int draw_value(int line, const char* v, int chosen) {
     draw_text(VALUE + 2, line, v, chosen ? LOOK_PICK : LOOK_VALUE);
     draw_text(col, line, ">", LOOK_ARROW);
     return col + 1;
-}
-
-/* a newer release, not in netplay */
-static int news_shown(void) {
-    return update_newer() != NULL && !netting();
 }
 
 /* this build's version, small and dim at the top right; under it the way to the other language, and a newer
@@ -907,6 +938,19 @@ static void group_box(int first, int last_line) {
     }
 }
 
+/* beside CHECK NOW: how the check went */
+static const char* check_said(char* buf, size_t size) {
+    int st = update_asked();
+    if (st == UPDATE_ASKING) {
+        return tr("CHECKING...");
+    }
+    if (update_newer() != NULL) {
+        snprintf(buf, size, tr("%s IS OUT"), update_newer());
+        return buf;
+    }
+    return st == UPDATE_CHECKED ? tr("YOU HAVE THE LATEST") : st == UPDATE_UNKNOWN ? tr("COULDN'T CHECK") : "";
+}
+
 static void draw_settings(int n) {
     char one[120];
     int a, star = 0, first = -1, last = -1;
@@ -926,6 +970,8 @@ static void draw_settings(int n) {
         draw_text(1, last, tr(row_name(a)), row_off(a) ? LOOK_OFF : a == row && !news_on ? LOOK_VALUE : LOOK_LABEL);
         if (a == ROW_TEST) {
             draw_text(VALUE, last, tr(row_off(a) ? "F2  (ARCADE ONLY)" : "F2"), row_off(a) ? LOOK_OFF : LOOK_ARROW);
+        } else if (a == ROW_CHECK) {
+            draw_text(VALUE, last, check_said(one, sizeof one), LOOK_WORD);
         } else if (row_off(a)) {     /* free play and the region; the rate in netplay */
             draw_text(VALUE, last, tr(a == ROW_RATE ? "NETPLAY'S" : "ARCADE ONLY"), LOOK_OFF);
         } else if (a < ROW_TEST || a == ROW_UPDATE) {
@@ -1176,8 +1222,12 @@ static void act(int up, int down, int left, int right, int enter, int reset, int
         }
     } else if ((left || right || enter) && row == ROW_WORDS) {
         words_turn();
+    } else if ((left || right || enter) && row == ROW_COLORS) {
+        custom_color_turn(left ? -1 : 1);
     } else if ((left || right || enter) && row == ROW_UNLOCK) {
         change_unlock();
+    } else if ((left || right || enter) && row == ROW_BOSS) {
+        change_boss();
     } else if (enter && row == ROW_TEST) {
         close_menu();
         ask = MENU_ASK_TEST;
@@ -1215,6 +1265,8 @@ static void act(int up, int down, int left, int right, int enter, int reset, int
             change_volume(left ? -1 : 1);
         }
 #ifdef CVS2_ARCADE
+    } else if ((left || right || enter) && row == ROW_MATCH && !row_off(row)) {
+        test_setting_set(TS_BATTLE, test_setting(TS_BATTLE) + (left ? -1 : 1));
     } else if ((left || right || enter) && row == ROW_REGION && !row_off(row)) {
         change_region(left ? -1 : 1);
 #endif
@@ -1232,6 +1284,12 @@ static void act(int up, int down, int left, int right, int enter, int reset, int
         change_picture(1);
     } else if ((left || right || enter) && row == ROW_UPDATE) {
         update_remind_set(!update_remind());
+    } else if (enter && row == ROW_CHECK) {
+        if (news_shown()) {
+            update_now(1);
+        } else {
+            update_ask();
+        }
     } else if (enter && row == ROW_DONE) {
         close_menu();
     } else if (enter && row == ROW_EXIT) {

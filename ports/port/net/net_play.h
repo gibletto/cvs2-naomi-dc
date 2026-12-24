@@ -34,7 +34,7 @@ const char* net_link(void);             /* a cvs2://join/CODE link's code, or ""
 int net_on(void);
 int net_play(void);                     /* two players, not the check */
 int net_start(const NET_FRONT* front);  /* before the game starts: the other side found, and its settings agreed */
-void net_settings(int* unlock, int* freeplay, int* country);   /* the host's, for both (NULL: not that one) */
+void net_settings(int* unlock, int* freeplay, int* country, int* match_type, int* boss_rush);   /* the host's, for both (NULL: not that one) */
 int net_frame(HOST_INPUT* in, int test_run);   /* the session's frames: 1 when a new one was shown */
 void net_ahead(void);   /* at the end of a frame's own work, before the swap's wait: a kept frame's mark made now */
 void net_poll(void);                    /* while waiting between frames, as often as it likes */
@@ -63,6 +63,14 @@ int net_lane(const char* relay, const char* ticket);   /* before net_start: both
 int net_open_way(const char* code);     /* the host, while waiting: the other side's code; 0 when it isn't one */
 int net_lockstep(void);                 /* 1: delay-based */
 int net_delay(void);
+int net_mine(int pl);                    /* player pl (0 or 1) is this side's */
+/* small pieces the front ends give each other beside the game (players' own colours): SHARE_SLOTS of them, each up to
+   SHARE_MOST bytes, sent sealed until the other side has it. Nothing in the game or its state depends on them */
+enum { SHARE_SLOTS = 4, SHARE_MOST = 200 };
+int net_share(int slot, const void* piece, int size);    /* 0 when there's no session to send it in yet */
+int net_share_first(void);                  /* 1 once in each session: nothing was shared in it before */
+int net_shared(int slot, void* piece);      /* the other side's, when a new one came (its bytes, any at all, to be
+                                               checked): its size, else 0. piece holds SHARE_MOST */
 void net_side(int pl, int* own_delay, int* back);   /* player pl's (0 or 1) delay and, in rollback, the most frames
                                                        guessed in the last half second; -1 not known yet */
 int net_delay_auto(void);                /* 1: rollback's delay picked from the ping */

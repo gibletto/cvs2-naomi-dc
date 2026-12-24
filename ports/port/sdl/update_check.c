@@ -1,16 +1,15 @@
 /*
- * update_check.c  Whether a newer release is out: at most once a day, at the start, one request in the background
- * for GitHub's latest release of the public repo, of which only its version (tag_name) is read. A newer one is
- * shown in F1, where it can be installed (update_install.c), and by a note at the start unless the player said not to
- * (update_remind). Windows asks through WinHTTP, Linux through libcurl when the system has it (loaded at run time);
- * both check the server's certificate. No check with update_check = off in cvs2.cfg, in a test run (CVS2_FRAMES),
- * with CVS2_UPDATE_CHECK=0, or in a build without a version
+ * update_check.c   Whether a newer release is out: at each start, and when F1's CHECK NOW is chosen, one request in
+ * the background for GitHub's latest release of the public repo, of which only its version (tag_name) is read. A newer
+ * one is shown in F1, where it can be installed (update_install.c), and by a note at the start unless the player said
+ * not to (update_remind). Windows asks through WinHTTP, Linux through libcurl when the system has it (loaded at run
+ * time); both check the server's certificate. No check at the start with update_check = off in cvs2.cfg, in a test run
+ * (CVS2_FRAMES) or with CVS2_UPDATE_CHECK=0, and none at all in a build without a version
  */
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 #include "sdl_front.h"
 
@@ -29,16 +28,15 @@
 #endif
 
 #define PAGE "https://github.com/" UPDATE_REPO "/releases"
-#define CACHE "update_check.txt"
-#define DAY (24 * 60 * 60)
+#define OLD_CACHE "update_check.txt"    /* up to 1.0.1 a check was good for a day, kept here */
 #define MOST (256 * 1024)       /* the most of the answer read */
 #define NOTE_MS 60000           /* the note at the start: only if the answer comes in the first minute */
 #define VER 16
 
-static char latest[VER];        /* the latest release's version, as checked or as the cache had it */
-static long long checked_at;    /* when latest was checked, in seconds since 1970 */
-static volatile int ready;      /* latest is known, or the check is over */
-static int started, noted;
+static char latest[VER];        /* the latest release's version, once a check has found it */
+static char found[VER];         /* the check's own, until the game's thread takes it */
+static volatile int answer;     /* the check is over: UPDATE_CHECKED or UPDATE_UNKNOWN, taken once */
+static int state, started, noted;
 
 /* a version's numbers: 0.9.7, v0.9.7, or 0.9.7-nightly as 0.9.7; 0 when it isn't one */
 static int numbers(const char* v, int n[3]) {
@@ -79,42 +77,6 @@ static int tag_ok(const char* t) {
         }
     }
     return len > 0 && len < VER && numbers(t, n);
-}
-
-/* found once, before the check's thread starts: host_save_path's buffer is the game's too */
-static const char* cache_path(void) {
-    static char path[1100];
-    if (path[0] == 0) {
-        snprintf(path, sizeof path, "%s", host_save_path(CACHE));
-    }
-    return path;
-}
-
-/* the cache's lines: the latest version, when it was checked, and the build that checked */
-static void cache_read(char* by, size_t size) {
-    char line[3][64];
-    int i;
-    FILE* f = fopen(cache_path(), "r");
-    if (f == NULL) {
-        return;
-    }
-    for (i = 0; i < 3 && fgets(line[i], sizeof line[i], f) != NULL; i++) {
-        line[i][strcspn(line[i], "\r\n")] = 0;
-    }
-    fclose(f);
-    if (i == 3 && tag_ok(line[0])) {
-        snprintf(latest, sizeof latest, "%.15s", line[0]);
-        checked_at = atoll(line[1]);
-        snprintf(by, size, "%s", line[2]);
-    }
-}
-
-static void cache_write(void) {
-    FILE* f = fopen(cache_path(), "w");
-    if (f != NULL) {
-        fprintf(f, "%s\n%lld\n%s\n", latest, checked_at, CVS2_VERSION_STR);
-        fclose(f);
-    }
 }
 
 /* the body's growing buffer, up to most bytes and one more for a 0 after it */
@@ -329,19 +291,17 @@ static int tag_from(const char* json, char* tag) {
 }
 
 static int check(void* unused) {
-    char why[80], tag[VER], *buf;
-    int n;
+    char why[80], *buf;
+    int n, got = UPDATE_UNKNOWN;
     (void)unused;
     if (update_get("api.github.com", "/repos/" UPDATE_REPO "/releases/latest", &buf, &n, MOST, NULL, NULL, why,
                    sizeof why) >= 0) {
-        if (tag_from(buf, tag)) {
-            snprintf(latest, sizeof latest, "%s", tag);
-            checked_at = (long long)time(NULL);
-            cache_write();
-            if (newer_than(latest, CVS2_VERSION_STR)) {
-                host_log("update: %s is out (this is %s): %s", latest, CVS2_VERSION_STR, PAGE);
+        if (tag_from(buf, found)) {
+            got = UPDATE_CHECKED;
+            if (newer_than(found, CVS2_VERSION_STR)) {
+                host_log("update: %s is out (this is %s): %s", found, CVS2_VERSION_STR, PAGE);
             } else {
-                host_log("update: this is the latest release (%s)", latest);
+                host_log("update: this is the latest release (%s)", found);
             }
         } else {
             host_log("update: GitHub's answer had no release version");
@@ -351,7 +311,7 @@ static int check(void* unused) {
     }
     free(buf);
     SDL_MemoryBarrierRelease();
-    ready = 1;
+    answer = got;
     return 0;
 }
 
@@ -360,12 +320,39 @@ static int check_on(void) {
     return v == NULL || strcmp(v, "off") != 0;
 }
 
+int update_can_ask(void) {
+    int n[3];
+    return numbers(CVS2_VERSION_STR, n);
+}
+
+int update_asked(void) {
+    int a = answer;
+    if (a != 0) {
+        SDL_MemoryBarrierAcquire();
+        answer = 0, state = a;
+        if (a == UPDATE_CHECKED) {
+            memcpy(latest, found, sizeof latest);
+        }
+    }
+    return state;
+}
+
+void update_ask(void) {
+    SDL_Thread* t;
+    if (!update_can_ask() || update_asked() == UPDATE_ASKING) {
+        return;
+    }
+    state = UPDATE_ASKING;
+    if ((t = SDL_CreateThread(check, "update-check", NULL)) != NULL) {
+        SDL_DetachThread(t);
+    } else {
+        host_log("update: no check (no thread: %s)", SDL_GetError());
+        state = UPDATE_UNKNOWN;
+    }
+}
+
 void update_start(void) {
     const char* env = getenv("CVS2_UPDATE_CHECK");
-    char by[64] = "";
-    int n[3];
-    long long now = (long long)time(NULL);
-    SDL_Thread* t;
     if (started || getenv("CVS2_FRAMES") != NULL) {
         return;
     }
@@ -373,31 +360,17 @@ void update_start(void) {
         host_log("update: no check (%s)", check_on() ? "CVS2_UPDATE_CHECK=0" : "update_check = off");
         return;
     }
-    if (!numbers(CVS2_VERSION_STR, n)) {
+    if (!update_can_ask()) {
         host_log("update: no check (a build without a version)");
         return;
     }
     started = 1;
-    cache_read(by, sizeof by);
-    if (latest[0] != 0 && strcmp(by, CVS2_VERSION_STR) == 0 && now >= checked_at && now - checked_at < DAY) {
-        host_log("update: checked in the last day: the latest release is %s%s", latest,
-                 newer_than(latest, CVS2_VERSION_STR) ? ", newer than this" : "");
-        ready = 1;
-        return;
-    }
-    latest[0] = 0;
-    if ((t = SDL_CreateThread(check, "update-check", NULL)) != NULL) {
-        SDL_DetachThread(t);
-    } else {
-        host_log("update: no check (no thread: %s)", SDL_GetError());
-    }
+    remove(host_save_path(OLD_CACHE));
+    update_ask();
 }
 
 const char* update_newer(void) {
-    if (!ready) {
-        return NULL;
-    }
-    SDL_MemoryBarrierAcquire();
+    update_asked();
     return latest[0] != 0 && newer_than(latest, CVS2_VERSION_STR) ? latest : NULL;
 }
 

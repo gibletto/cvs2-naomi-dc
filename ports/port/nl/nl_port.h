@@ -34,6 +34,8 @@ typedef struct {
 extern NL_TEX nl_tex[NL_MAX_TEX];
 extern int nl_tex_offset;
 extern int nl_palette_direct;
+/* the palettes about to be drawn, a copy of the game's for the front end to change (port/sdl/custom_color.c), or NULL */
+extern void (*nl_palette_show)(uint16_t* lines);
 
 int nl_tex_load(NL_TEX* t, const NLthd* thd);
 int nl_tex_reload(NL_TEX* t, const void* texels);

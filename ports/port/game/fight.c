@@ -29,12 +29,16 @@ void host_fight(HOST_FIGHT* f) {
         p->max_timer = w->power_up_flag;
         p->orig_combo_timer = w->oricom_flag;
         p->combo_most = w->combo_max_cnt;
+        p->pl_color = w->pl_color;
+        p->colors = w->table_bin != NULL ? (const uint16_t*)w->table_bin->bin_plt : NULL;
         p->team_no = w->team_no;
         p->team_cnt = w->team_cnt;
         for (k = 0; k < 4; k++) {
             int m = k < w->team_cnt ? w->team_order[k] : -1;
             p->team_type[k] = m >= 0 && m < 4 ? w->team_pl_type[m] : -1;
             p->team_ratio[k] = m >= 0 && m < 4 ? w->team_ratio[m] + 1 : 0;
+            p->member_type[k] = w->team_pl_type[k];
+            p->member_color[k] = w->team_color[k];
         }
     }
     f->round_time = SystemWork.round_timer0;

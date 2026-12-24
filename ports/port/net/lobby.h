@@ -26,6 +26,7 @@ enum { IGNORE_NO, IGNORE_SESSION, IGNORE_ALWAYS };      /* till the program ends
 typedef struct {
     int doing;              /* LOBBY_OPEN: hosting, LOBBY_IDLE: takes challenges; only these have version, mode and edition */
     char id[12], name[LOBBY_NAME], region[4], version[20], mode[12], edition[12];
+    char tags[32];          /* its settings to know before joining: 3on3 or single, and bosses, with commas between */
     int ignored;            /* IGNORE_*: this side's choice, that they can't ask it to play */
     int asks_direct;        /* who asks to join: they'd like to play without the relay */
     int ping, direct;       /* the server's guesses in ms, through the relay and straight to each other; 0 for none */
@@ -67,6 +68,7 @@ int lobby_meeting(void);                    /* this session came from the lobby 
 int lobby_meet_host(void);
 const char* lobby_meet_name(void);
 void lobby_meet_end(void);
+void lobby_meet_leave(void);                /* it won't start: the other player hears so now, not once the message here is read */
 /* how the two connect, known before the session: 0 not yet, 1 directly (both chose it), 2 through the relay at relay with
    ticket, -1 not at all (lobby_note) */
 int lobby_meet_way(const char** relay, const char** ticket);

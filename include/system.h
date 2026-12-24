@@ -23,6 +23,8 @@
 #endif
 #ifdef HOST_PORT
 extern int host_unlock ;	/* the host's unlock = all: every character in each game, and on the Dreamcast the hidden stages and the options' secrets too */
+extern int host_match_type ;	/* the host's match_type, the arcade's: a conf_battle_type, or -1 for the test menu's */
+extern int host_boss_rush ;	/* the host's boss_rush = on: BossModeCk's code without its buttons */
 extern int host_english ;	/* the host's language = en: the Dreamcast's English patch */
 #endif
 

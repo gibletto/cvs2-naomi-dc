@@ -33,6 +33,8 @@
 #include "menu_look.h"
 #include "menu_words.h"
 #include "update_check.h"
+#include "custom_color.h"
+#include "pad_fix.h"
 #include "hunt.h"
 #include "naomi_state.h"
 #ifdef CVS2_NETPLAY
@@ -1625,6 +1627,10 @@ static int window_key(const SDL_Event* e) {
         times_start = 0;
         return 1;
     }
+    if (key_sym(e) == SDLK_F4 && !key_alt(e)) {
+        custom_color_turn(1);
+        return 1;
+    }
     if (key_sym(e) == SDLK_F10) {
         scale_set(scaling == 1 ? 0 : scaling == 0 ? 2 : 1);     /* integer, fit, stretch */
         return 1;
@@ -2234,6 +2240,11 @@ int main(int argc, char** argv) {
         return 1;
     }
     host_divzero_install();
+#ifdef _WIN32
+    if (!test_run) {
+        pad_fix();
+    }
+#endif
 #ifdef CVS2_SDL3
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | (test_run ? 0 : SDL_INIT_GAMEPAD))) {
 #else
@@ -2276,6 +2287,7 @@ int main(int argc, char** argv) {
     rd_begin_frame();
     state_test_on();
     update_tidy();
+    custom_color_start();
     update_start();
 #ifdef CVS2_NETPLAY
     if (!net_connect(window, net_ui)) {
@@ -2457,6 +2469,7 @@ int main(int argc, char** argv) {
             {
                 Uint64 t0 = SDL_GetPerformanceCounter(), presenting = present_ticks;
                 shown = net_frame(&input, test_run);
+                custom_color_net();
                 run.game += SDL_GetPerformanceCounter() - t0 - (present_ticks - presenting);
             }
             if (shown) {

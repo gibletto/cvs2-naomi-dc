@@ -43,9 +43,10 @@ static Sint8* field(SYS_SET* s, int which) {
     }
 }
 
-/* the battle types the password opened: none, two, or all three */
-static int battle_max(const SYS_SET* s) {
-    return s->pass_lv == 0 ? -1 : s->pass_lv == 1 ? 1 : 2;
+/* cvs2.cfg's match type, or the test menu's when that isn't set */
+static int battle(const SYS_SET* s) {
+    int m = config_match_type();
+    return m >= 0 ? m : s->pass_lv != 0 ? s->battle_type : 0;
 }
 
 int test_setting(int which) {
@@ -56,17 +57,13 @@ int test_setting(int which) {
     if (s == NULL || which < 0 || which >= TS_COUNT) {
         return 0;
     }
-    if (which == TS_BATTLE && battle_max(s) < 0) {
-        return -1;
+    if (which == TS_BATTLE) {
+        return battle(s);
     }
     return *field(s, which);
 }
 
 int test_setting_max(int which) {
-    SYS_SET* s = game_set();
-    if (which == TS_BATTLE) {
-        return s != NULL ? battle_max(s) : -1;
-    }
     return which >= 0 && which < TS_COUNT ? maxes[which] : 0;
 }
 
@@ -89,6 +86,10 @@ int test_setting_set(int which, int value) {
     if (which == TS_FREEPLAY) {
         host_set_freeplay(value);
         config_set("freeplay", value ? "on" : "off");
+        return 1;
+    }
+    if (which == TS_BATTLE) {
+        config_set("match_type", host_match_names[value]);
         return 1;
     }
     *field(s, which) = (Sint8)value;
@@ -117,17 +118,26 @@ int test_setting_defaults(void) {
     nlaUpdateUserEEPROM();
     host_set_freeplay(0);
     config_set("freeplay", "off");
+    config_set("match_type", "ratio");
     return 1;
+}
+
+int test_match_waiting(void) {
+    SYS_SET* s = game_set();
+    return s != NULL && battle(s) != (host_match_type >= 0 ? host_match_type : s->pass_lv != 0 ? s->battle_type : 0);
 }
 
 int test_settings_waiting(void) {
     SYS_SET* s = game_set();
     int i;
+    if (test_match_waiting()) {
+        return 1;
+    }
     if (!have_taken || s == NULL) {
         return 0;
     }
     for (i = 0; i < TS_COUNT; i++) {
-        if (i != TS_FREEPLAY && *field(s, i) != *field(&taken, i)) {
+        if (i != TS_FREEPLAY && i != TS_BATTLE && *field(s, i) != *field(&taken, i)) {
             return 1;
         }
     }

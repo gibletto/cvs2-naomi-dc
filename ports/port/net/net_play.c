@@ -105,7 +105,8 @@
                      JVS_B5 | JVS_B6 | JVS_SERVICE)
 
 enum { OFF, HOST, JOIN, STRESS };
-enum { M_HELLO = 1, M_WELCOME, M_REFUSE, M_READY = 6, M_GO, M_DATA, M_FIND, M_HERE, M_PUNCH, M_STATS };
+enum { M_HELLO = 1, M_WELCOME, M_REFUSE, M_READY = 6, M_GO, M_DATA, M_FIND, M_HERE, M_PUNCH, M_STATS,
+       M_SHARE, M_SHARE_GOT };
 enum { R_FULL = 1, R_VERSION, R_SETTINGS, R_DATA, R_TERMS, R_CODE, R_MOST = R_CODE };     /* a refusal's reason */
 static const char* const reasons[] = {
     "The other side refused.", "That game already has its second player.", DIFFERENT,
@@ -175,7 +176,7 @@ static FILE* frames_file;  /* CVS2_NET_FRAMES */
 
 /* what the host sends: its settings */
 static struct {
-    uint8_t game, unlock, freeplay, limited, country;
+    uint8_t game, unlock, freeplay, limited, country, match_type;
     int64_t clock;
     uint8_t window, delay;  /* the lower prediction window and the longer delay of the two sides' */
     uint8_t auto_delay;     /* either side's net_delay = auto */
@@ -318,6 +319,21 @@ static int back_now, back_most;     /* frames shown on a guess: the most in this
 static int their_delay = -1, their_back = -1;
 static double stats_last;
 static char over_text[160];
+
+/* net_share's pieces: a slot and a number, which counts the slot's pieces, then the bytes. The other side answers with
+   the slot and the number. One goes out every SHARE_EACH ms at most, and one never answered is given up */
+#define SHARE_HEAD 7
+#define SHARE_EACH 60
+#define SHARE_AGAIN 250
+#define SHARE_TRIES 60
+static struct {
+    unsigned char out[SHARE_MOST], in[SHARE_MOST];
+    int out_size, in_size, tries, fresh;
+    unsigned char out_no, in_no;
+    double sent;
+} shares[SHARE_SLOTS];
+static double share_last;
+static int share_begun;
 
 static struct {
     unsigned frames, resim, loads, saves, desyncs, sent, lost, stalls, sums, sums_new;
@@ -779,7 +795,8 @@ static void welcome(const char* to, const unsigned char* h, const TERMS* t, uint
     }
     p[n++] = PROTO;
     put64(p + n, build), n += 8;
-    p[n++] = shared.game, p[n++] = shared.unlock, p[n++] = shared.freeplay;
+    p[n++] = shared.game, p[n++] = (uint8_t)(shared.unlock | shared.match_type << 1);
+    p[n++] = shared.freeplay;
     put64(p + n, (uint64_t)shared.clock), n += 8;
     p[n++] = t->limited;
     p[n++] = front->catches_up != 0;
@@ -826,7 +843,7 @@ static void got_welcome(const unsigned char* p, int n) {
     }
     clock = (int64_t)get64(p + 17);
     rate = get32(p + 29);
-    if (p[14] >= GAMES || p[15] > 1 || p[16] > 1 || p[25] > 1 || p[26] > 1 || clock < CLOCK_LO || clock > CLOCK_HI ||
+    if (p[14] >= GAMES || p[15] > 5 || p[16] > 1 || p[25] > 1 || p[26] > 1 || clock < CLOCK_LO || clock > CLOCK_HI ||
         p[27] > 16 || p[28] > 10 || p[37] > HOST_COUNTRY_AUSTRALIA || p[54] > 1 || rate < RATE_LO || rate > RATE_HI) {
         snprintf(refused, sizeof refused, "The host's settings could not be read.");
         return;
@@ -836,7 +853,8 @@ static void got_welcome(const unsigned char* p, int n) {
         refuse(peer, R_TERMS, NULL, REFUSE_SIZE);
         return;
     }
-    shared.game = p[14], shared.unlock = p[15], shared.freeplay = p[16], shared.limited = p[25];
+    shared.game = p[14], shared.unlock = p[15] & 1, shared.match_type = p[15] >> 1;
+    shared.freeplay = p[16], shared.limited = p[25];
     shared.clock = clock;
     peer_catches_up = p[26];
     shared.window = p[27], shared.delay = p[28], shared.rate = rate;
@@ -1085,6 +1103,32 @@ static void got_data(const unsigned char* p, int n) {
     data_owed |= (p[13] & 2) == 0;  /* that side isn't done: it hears from this one again */
 }
 
+/* a piece from the other side, answered each time it comes (the answer may be lost), or the answer to one of ours */
+static void got_share(const unsigned char* p, int n) {
+    int slot = n >= SHARE_HEAD ? p[5] : SHARE_SLOTS;
+    if (slot >= SHARE_SLOTS) {
+        return;
+    }
+    if (p[4] == M_SHARE_GOT) {
+        if (n == SHARE_HEAD && p[6] == shares[slot].out_no) {
+            shares[slot].tries = 0;
+        }
+    } else if (n > SHARE_HEAD && n <= SHARE_HEAD + SHARE_MOST) {
+        unsigned char a[SHARE_HEAD];
+        int k = header(a, M_SHARE_GOT);
+        a[k++] = (unsigned char)slot;
+        a[k++] = p[6];
+        seal_to(peer, a, k);
+        /* a number behind the last is an old packet come late */
+        if (shares[slot].in_size == 0 || (signed char)(p[6] - shares[slot].in_no) > 0) {
+            shares[slot].in_no = p[6];
+            shares[slot].in_size = n - SHARE_HEAD;
+            memcpy(shares[slot].in, p + SHARE_HEAD, (size_t)(n - SHARE_HEAD));
+            shares[slot].fresh = 1;
+        }
+    }
+}
+
 static GekkoNetResult** shim_receive(int* length) {
     int n, i, k = 0;
     GekkoNetResult** r;
@@ -1106,6 +1150,8 @@ static GekkoNetResult** shim_receive(int* length) {
                     got_data(b, size);
                 } else if (b[4] == M_STATS && size == STATS_SIZE) {
                     their_delay = b[5], their_back = b[6];
+                } else if (b[4] == M_SHARE || b[4] == M_SHARE_GOT) {
+                    got_share(b, size);
                 }
             } else if (size > 0) {
                 memcpy(r[i]->data, b, (size_t)size);
@@ -1419,6 +1465,7 @@ int net_start(const NET_FRONT* f) {
         shared.game = (uint8_t)game_offer();
         shared.unlock = (uint8_t)setting_on("CVS2_UNLOCK", "unlock", "all");
         shared.freeplay = (uint8_t)setting_on("CVS2_FREEPLAY", "freeplay", "on");
+        shared.match_type = (uint8_t)(config_match_type() > 0 ? config_match_type() : 0);
         shared.country = (uint8_t)own_country();
         shared.clock = e != NULL ? (int64_t)strtoll(e, NULL, 10) : (int64_t)time(NULL);
         shared.clock = shared.clock < CLOCK_LO ? CLOCK_LO : shared.clock > CLOCK_HI ? CLOCK_HI : shared.clock;
@@ -1561,8 +1608,8 @@ int net_start(const NET_FRONT* f) {
     if (front->set_rate != NULL) {
         front->set_rate(shared.rate / 1000.0);
     }
-    host_log("netplay: %s, %s, country %d, unlock %s, free play %s, %s saving, the other side %s, in %.0f ms",
-             role == HOST ? "the other player joined" : "joined", game_name(shared.game), shared.country,
+    host_log("netplay: %s, %s, country %d, match type %d, unlock %s, free play %s, %s saving, the other side %s, in %.0f ms",
+             role == HOST ? "the other player joined" : "joined", game_name(shared.game), shared.country, shared.match_type,
              shared.unlock ? "all" : "off", shared.freeplay ? "on" : "off", shared.limited ? "limited" : "full",
              peer_catches_up ? "catching up" : "holding only", now_ms() - start);
     host_log("netplay: %s, delay %d, prediction %d, %.3f frames a second", lockstep ? "delay-based" : "rollback",
@@ -1578,7 +1625,7 @@ int net_start(const NET_FRONT* f) {
     return 1;
 }
 
-void net_settings(int* unlock, int* freeplay, int* country) {
+void net_settings(int* unlock, int* freeplay, int* country, int* match_type, int* boss_rush) {
     if (net_play()) {
         if (unlock != NULL) {
             *unlock = shared.unlock;
@@ -1588,6 +1635,12 @@ void net_settings(int* unlock, int* freeplay, int* country) {
         }
         if (country != NULL) {
             *country = shared.country;
+        }
+        if (match_type != NULL) {
+            *match_type = shared.match_type;
+        }
+        if (boss_rush != NULL) {
+            *boss_rush = 0;     /* it's for one player */
         }
     }
 }
@@ -1822,6 +1875,27 @@ static void send_stats(void) {
     p[k++] = (unsigned char)delay;
     p[k++] = (unsigned char)back_most;
     seal_to(peer, p, k);
+}
+
+static void send_shares(void) {
+    double t = now_ms();
+    int i;
+    if (t - share_last < SHARE_EACH) {
+        return;
+    }
+    for (i = 0; i < SHARE_SLOTS; i++) {
+        if (shares[i].tries > 0 && t - shares[i].sent >= SHARE_AGAIN) {
+            unsigned char p[SHARE_HEAD + SHARE_MOST];
+            int k = header(p, M_SHARE);
+            p[k++] = (unsigned char)i;
+            p[k++] = shares[i].out_no;
+            memcpy(p + k, shares[i].out, (size_t)shares[i].out_size);
+            seal_to(peer, p, k + shares[i].out_size);
+            shares[i].tries--;
+            shares[i].sent = share_last = t;
+            return;
+        }
+    }
 }
 
 static int frame_turn(HOST_INPUT* in, int test_run) {
@@ -2092,6 +2166,7 @@ static int frame_turn(HOST_INPUT* in, int test_run) {
             back_now = guess > back_now ? guess : back_now;
         }
         send_stats();
+        send_shares();
         if (frames_file != NULL) {
             fprintf(frames_file, "%.2f %u %u %.2f %d\n", now_ms(), shown ? next : 0, st.resim - resim_before, a, guess);
         }
@@ -2355,6 +2430,45 @@ int net_delay(void) {
     return delay;
 }
 
+int net_share_first(void) {
+    int first = !share_begun;
+    share_begun = 1;
+    return first;
+}
+
+int net_share(int slot, const void* piece, int size) {
+    if (gs == NULL || role == STRESS || slot < 0 || slot >= SHARE_SLOTS || size <= 0 || size > SHARE_MOST) {
+        return 0;
+    }
+    gk_take();
+    memcpy(shares[slot].out, piece, (size_t)size);
+    shares[slot].out_size = size;
+    shares[slot].out_no++;
+    shares[slot].tries = SHARE_TRIES;
+    shares[slot].sent = 0;
+    gk_give();
+    return 1;
+}
+
+int net_shared(int slot, void* piece) {
+    int n = 0;
+    if (gs == NULL || role == STRESS || slot < 0 || slot >= SHARE_SLOTS) {
+        return 0;
+    }
+    gk_take();
+    if (shares[slot].fresh) {
+        n = shares[slot].in_size;
+        memcpy(piece, shares[slot].in, (size_t)n);
+        shares[slot].fresh = 0;
+    }
+    gk_give();
+    return n;
+}
+
+int net_mine(int pl) {
+    return pl == local;
+}
+
 /* player pl's (0 or 1) delay and frames rolled back, -1 not known yet */
 void net_side(int pl, int* own_delay, int* back) {
     *own_delay = pl == local ? delay : their_delay;
@@ -2552,6 +2666,9 @@ void net_close(void) {
     other_version = 0;
     near_port = 0, lan_port = LAN_PORT;
     back_now = back_most = 0, their_delay = their_back = -1, stats_last = 0;
+    memset(shares, 0, sizeof shares);
+    share_last = 0;
+    share_begun = 0;
     ping_ms = -1;
     round_over = -1;
     auto_lower = auto_first = 0;

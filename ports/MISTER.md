@@ -108,6 +108,9 @@ settings are still saved. Turn it back on before you report a bug.
 - `unlock = all`: open every hidden fighter, from the next start. On the arcade that's Evil Ryu, Orochi Iori, Shin
   Akuma and God Rugal; on the Dreamcast, Shin Akuma, God Rugal, the hidden stages and the options' secrets. The
   memory card only keeps what you've really won. It's also on the Game settings page below.
+- `match_type = 3on3` (or `single`): the arcade's other match types. 3 on 3 is three equal fighters each. Single is one
+  each, first to two rounds. `ratio` is the normal game.
+- `boss_rush = on`: fight the bosses one after another when you play alone, with no continues.
 - `osc = HOST:PORT`: send the fight's state over the network, for a scoreboard or stage lights on another machine
   (OSC.md in the source lists the messages). Off by default.
 - `crop = 24`: cut lines off the top and bottom (any number up to 120), so the rest fills more of an HDMI screen.
@@ -125,20 +128,33 @@ The game adds these lines at the end of the OSD's page:
   the Pause button. Not in netplay, while a replay plays, or in the test program.
 - **Game settings** has the arcade test program's settings, on two pages. They're saved the same way the test
   program saves them.
-  - Page 1, the game rules: difficulty, damage, timer speed and game speed, then free play, continue, join-in and
-    event. The battle type is there too once the test program's password has opened it.
-  - Page 2: sound, demo sound and **Volume** (0 to 100, `volume` in `cvs2.cfg`), then **Unlock all** (`unlock`,
+  - Page 1, the game rules: difficulty, damage, timer speed, game speed, **Match type** and **Boss rush** (above),
+    then free play, continue, join-in and event.
+  - Page 2: sound, demo sound and **Volume** (0 to 100, `volume` in `cvs2.cfg`), then **Palettes** (custom
+    colours, below), **Unlock bosses** (`unlock`,
     above), **Crop** (above), **Region** (the board's country, above), **Test menu** (opens the arcade's test
     program) and **Default settings**.
 
   To change page, pick the line above the footnote, or press left or right on Back. Free play and the volume change
-  straight away. Unlock all opens the fighters from the next game. The settings marked `*` take effect when the
-  game starts. Change one and it shows "(new)", then pick **Restart to take the changes** at the bottom of
+  straight away, and so do the palettes. Unlock bosses and Boss rush work from the next game. The settings marked
+  `*` take effect when the game starts. Change one and it shows "(new)", then pick **Restart to take the changes** at the bottom of
   the page. Settings you can't change right now are greyed out: in netplay, while a replay plays, or in the test
   program. The Dreamcast version keeps its game settings in its own Options, so its page has just the volume,
-  unlock all and crop.
+  palettes, unlock bosses, boss rush and crop.
 - **Netplay**, below.
 - **Restart the game** starts just the game again, not the MiSTer. In netplay it leaves the session first.
+
+### Custom colours
+
+You can give the fighters your own colours, from indexed PNGs like the ones PalMod and most galleries save.
+
+1. Make a folder named `palettes` in `games/cvs2`.
+2. Put the PNG in it, named after the fighter and the button you pick them with: `iori-hp.png`. The buttons are `lp`,
+   `mp`, `hp`, `lk`, `mk`, `hk`, `ppp` and `kkk`. Plain `iori.png` is used for every button that has no file of its own.
+
+In netplay, you and the other player see each other's colours. You don't need any files to see theirs. **Palettes** on
+the Game settings page chooses between everyone's colours (All), only yours (Mine), or none (Off). You can change it
+during a match.
 
 ### Speed
 

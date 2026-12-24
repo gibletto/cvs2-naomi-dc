@@ -54,11 +54,11 @@ game's own window, so it works with a controller in Steam's Game Mode.
     SKIP, or Start until it says FINISH, and let go (a quick press sets them like any other button). Delete puts a
     control back to its default.
     DEFAULT CONTROLS puts back all of one player's.
-  - SETTINGS: the menus' language, free play, UNLOCK ALL, REGION, the test menu, REMIND ME and a restart.
-    A setting marked `*` takes effect from the next start. Change one and it shows (NEW), and RESTART THE GAME becomes RESTART TO TAKE THE
-    CHANGES.
-  - DISPLAY: the renderer, the picture, the scale and full screen, and the game's speed (RATE), VSYNC and VRR. These
-    work right away.
+  - SETTINGS: the menus' language, free play, UNLOCK BOSSES, BOSS RUSH, MATCH TYPE, REGION, the test menu, REMIND ME
+    and a restart. A setting marked `*` takes effect from the next start. Change one and it shows (NEW), and RESTART
+    THE GAME becomes RESTART TO TAKE THE CHANGES.
+  - DISPLAY: the renderer, the picture, PALETTES (custom colours, below), the scale and full screen, and the game's
+    speed (RATE), VSYNC and VRR. These work right away.
   - SOUND: the volume, where the sound goes, and LIMIT.
   - NETPLAY: host or join a game, and its mode and input delay (see [Netplay](#netplay)).
 - F5 in the menu, or Y on a pad: English or Japanese menus (日本語 / English). The button at the top right does the
@@ -142,6 +142,25 @@ The timer, gauges, text and menus:
 - `smooth`: smoothed.
 - `sharp`: the same as the sprites.
 
+### Custom colours (`custom_colors`)
+
+You can give the fighters your own colours.
+
+1. Find or make a PNG of the fighter in the colours you want. It has to be an indexed PNG, which carries its own list
+   of colours. PalMod saves these, and so do most galleries. Save the original picture, not a screenshot or a preview.
+2. Put it in a folder named `palettes`, beside `cvs2.cfg`.
+3. Name it after the fighter and the button you pick them with: `iori-hp.png`. The buttons are `lp`, `mp`, `hp`, `lk`,
+   `mk`, `hk`, `ppp` and `kkk`. Plain `iori.png` is used for every button that has no file of its own.
+
+In netplay, you and the other player see each other's colours, with nothing to download. F4, or PALETTES under
+DISPLAY, picks whose you see:
+
+- `all` (default): everyone's.
+- `mine`: only yours.
+- `off`: nobody's. Yours aren't sent to the other player either.
+
+If a file isn't used, `cvs2.log` says why.
+
 ### The window
 
 - `scale` (also F10 or F1's SCALE): how the picture fits the window.
@@ -186,6 +205,23 @@ If you have both arcade discs, F1's ARCADE DISC picks one, from the next start:
 
 `freeplay = on` (or F1's FREE PLAY) lets you start games with START, no coins. It works right away.
 
+### Match type (`match_type`, the arcade)
+
+The arcade has three kinds of match, which it normally hides behind passwords in the test menu. F1's MATCH TYPE sets it
+too. It takes effect from the next start.
+
+- `ratio`: the normal game. Your team shares 4 points.
+- `3on3`: three fighters each, all of equal strength.
+- `single`: one fighter each, first to win two rounds.
+
+On the Dreamcast, pick it in the game's own menus.
+
+### Boss rush (`boss_rush`)
+
+`boss_rush = on` (or F1's BOSS RUSH) makes your games against the computer a run of bosses that ends with Shin Akuma or God
+Rugal. There are no continues. It works from the next game, with any match type. On the Dreamcast it's for arcade mode.
+It's off in netplay.
+
 ### Country (`country`, the arcade)
 
 The country the arcade board is set to. It changes the text and a few rules, like the fighters' Japanese names or
@@ -200,7 +236,7 @@ Fightcade's board is set to Japan. Changing the country resets the arcade's own 
 
 ### Unlock (`unlock`)
 
-`unlock = all` (or `on`, `yes`, `1`, or F1's UNLOCK ALL) opens everything the game keeps hidden, from the next game
+`unlock = all` (or `on`, `yes`, `1`, or F1's UNLOCK BOSSES) opens everything the game keeps hidden, from the next game
 on. `earned` (the default, also `off`) keeps only what you've won. The log says which one each game is using.
 
 - On the arcade: Evil Ryu, Orochi Iori, Shin Akuma and God Rugal on the select screen. The arcade never lets anyone
@@ -251,7 +287,9 @@ Two players can play over a LAN or the internet, each with their own player 1 co
 (delay-based only; see 3DS.md).
 
 Both players need the same release and the game data for whatever the host is playing. Netplay always starts from
-the game's defaults and doesn't touch your saves. The host's unlock, free play and country settings are used. F1, F2,
+the game's defaults and doesn't touch your saves. The host's match type, unlock, free play and country settings are used, and boss rush is off.
+**Play online** has the match type and the bosses in its own settings, and shows what each host has chosen
+(+B means the bosses are unlocked). F1, F2,
 F9 and the pause are off during a match; Escape leaves.
 
 Matches from **Play online** go through our relay, so the other player can't see your IP address. In every other kind of
@@ -415,8 +453,8 @@ audio_exclusive = on
 
 ## Updates
 
-On PC and Linux, the game checks GitHub once a day for a newer release. If there is one, it asks when the game
-starts: UPDATE NOW, LATER, or DON'T REMIND ME. F1 also shows it at the top right on every tab, with UPDATE NOW,
+On PC and Linux, the game checks GitHub for a newer release each time it starts. If there is one, it asks: UPDATE
+NOW, LATER, or DON'T REMIND ME. F1 also shows it at the top right on every tab, with UPDATE NOW,
 whatever you picked. Press up from a tab's top row to reach it, or click it.
 
 UPDATE NOW downloads the release, checks its signature, installs it over this copy, and restarts the game. Your
@@ -426,10 +464,11 @@ that only the maintainer holds, not GitHub, so a package changed on GitHub after
 The game can't update itself in a folder it can't write to, or on Linux when it isn't run from its AppImage. Then
 UPDATE NOW offers the releases page instead.
 
+- F1's CHECK NOW, under SETTINGS, looks for a newer release straight away.
 - F1's REMIND ME (or `update_remind = off` in `cvs2.cfg`) turns off the question at the start. F1 still shows a new
   release.
-- `update_check = off` stops the daily check altogether. The check asks GitHub over HTTPS, so GitHub sees your IP
-  address, as with any web page. Its answer is kept in `update_check.txt` beside the executable.
+- `update_check = off` stops the check at the start. CHECK NOW still works. A check asks GitHub over HTTPS, so
+  GitHub sees your IP address, as with any web page.
 
 ## Saves
 

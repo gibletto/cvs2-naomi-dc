@@ -37,7 +37,8 @@ static LINK* sock;                  /* the lobby; kept during a match, so the ot
 static LINK* meet_sock;             /* the meeting */
 static int state, signing_in;
 static int want_host, hosting;      /* listed again after a lost connection; listed now */
-static double now, retry_at, asked_at, relist_at;
+static double now, retry_at, asked_at, relist_at, tags_at;
+static char tags_told[32];
 static int tries;
 static char note[168], token[80], fresh[80], name[LOBBY_NAME], my_id[12], code[16];
 static LOBBY_GAME games[LOBBY_GAMES], asks[ASKS];
@@ -245,6 +246,24 @@ static void tell_game(const char* word) {
     say(line);
 }
 
+/* this side's settings the others see beside its game: sent when they change, once they stay put */
+static void tell_tags(void) {
+    int arcade = game_offer() <= GAME_0008, match = arcade && config_match_type() > 0 ? config_match_type() : 0;
+    char tags[32], line[LINK_LINE];
+    snprintf(tags, sizeof tags, "%s%s%s", arcade ? host_match_names[match] : "", arcade && host_unlock ? "," : "",
+             host_unlock ? "bosses" : "");
+    if (strcmp(tags, tags_told) == 0) {
+        tags_at = 0;
+    } else if (tags_at == 0) {
+        tags_at = now + RELIST_MS;
+    } else if (now >= tags_at) {
+        tags_at = 0;
+        snprintf(tags_told, sizeof tags_told, "%s", tags);
+        snprintf(line, sizeof line, "TAGS %s", tags[0] != 0 ? tags : "none");
+        say(line);
+    }
+}
+
 /* the place of a name in the session's ignored, or -1; "" finds a free one */
 static int ignored_at(const char* who) {
     int i;
@@ -284,6 +303,7 @@ static void heard(char** w, int n) {
         snprintf(my_id, sizeof my_id, "%s", w[1]);
         snprintf(name, sizeof name, "%s", w[2]);
         state = LOBBY_IN;
+        tags_told[0] = 0, tags_at = 0;
         if (tries > 0) {
             note[0] = 0, tries = 0;     /* back after a lost connection */
         }
@@ -310,6 +330,13 @@ static void heard(char** w, int n) {
             g.doing = w[0][0] == 'I' ? LOBBY_IDLE : w[0][0] == 'B' ? LOBBY_BUSY : LOBBY_PLAYING;
             put_in(&g);
             tell_again(&g);
+        }
+    } else if (is(w, n, "TAGS", 3)) {
+        int i;
+        for (i = 0; i < ngames; i++) {
+            if (strcmp(games[i].id, w[1]) == 0) {
+                snprintf(games[i].tags, sizeof games[i].tags, "%s", w[2]);
+            }
         }
     } else if (is(w, n, "DEL", 2)) {
         take_out(games, &ngames, w[1]);
@@ -408,6 +435,9 @@ void lobby_tick(double now_ms) {
         snprintf(note, sizeof note, "%s didn't reply", asking.name);
         say("CANCEL");
         asking.id[0] = 0;
+    }
+    if (state == LOBBY_IN) {
+        tell_tags();
     }
     if (relist_at != 0 && now >= relist_at) {
         relist_at = 0;
@@ -647,6 +677,14 @@ void lobby_meet_end(void) {
     meet_host = met = told = meet_over = way = way_told = way_ask = by_turn = 0;
     memset(relay_ticket, 0, sizeof relay_ticket);
     meet_from = meet_retry = 0;
+}
+
+void lobby_meet_leave(void) {
+    if (meet_id[0] != 0) {
+        link_close(meet_sock);
+        meet_sock = NULL;
+        meet_over = 1;
+    }
 }
 
 static double login_ms(void) {

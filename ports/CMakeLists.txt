@@ -397,7 +397,7 @@ else()
             ${PORT}/mister/mister_save.c ${PORT}/mister/mister_prof.c ${PORT}/mister/mister_input.c ${PORT}/sdl/start.c
             ${PORT}/render/rd_gl1.c ${PORT}/render/rd_gl1_tex.c ${PORT}/mister/mister_reader.c ${PORT}/mister/mister_log.c
             ${PORT}/mister/mister_watch.c ${PORT}/mister/mister_sys.c
-            ${PORT}/sdl/menu_font.c ${PORT}/sdl/hunt.c)
+            ${PORT}/sdl/menu_font.c ${PORT}/sdl/hunt.c ${PORT}/sdl/color_file.c ${PORT}/sdl/custom_color.c)
         if(CVS2_OSC)
             list(APPEND FRONT_SOURCES ${PORT}/sdl/osc.c)
         endif()
@@ -431,7 +431,8 @@ else()
     set(FRONT_SOURCES ${PORT}/sdl/main_sdl.c ${PORT}/sdl/hunt.c ${PORT}/sdl/start.c ${PORT}/sdl/input_sdl.c ${PORT}/sdl/menu_sdl.c
         ${PORT}/sdl/sdl_audio.c ${PORT}/sdl/sdl_save.c ${PORT}/sdl/menu_font.c ${PORT}/sdl/menu_look.c
         ${PORT}/sdl/menu_words.c ${PORT}/sdl/front_art.c ${PORT}/sdl/front_ground.c ${PORT}/sdl/diag.c
-        ${PORT}/sdl/update_check.c ${PORT}/sdl/update_install.c)
+        ${PORT}/sdl/update_check.c ${PORT}/sdl/update_install.c ${PORT}/sdl/color_file.c ${PORT}/sdl/custom_color.c
+        ${PORT}/sdl/pad_fix.c)
     # the update check knows the build's version (a release's 0.9.8; dev, or a commit's, checks nothing)
     if(DEFINED CVS2_VERSION)
         set_property(SOURCE ${PORT}/sdl/update_check.c APPEND PROPERTY COMPILE_DEFINITIONS CVS2_VERSION_STR="${CVS2_VERSION}")
@@ -1005,7 +1006,8 @@ function(cvs2_executable TARGET)
                 ${LOBBY_SOURCES})
         endif()
         if(CVS2_NET_SAN)
-            set_source_files_properties(${NET_SOURCES} ${PORT}/sdl/netplay.c PROPERTIES COMPILE_OPTIONS "${NET_SAN}")
+            set_source_files_properties(${NET_SOURCES} ${PORT}/sdl/netplay.c ${PORT}/sdl/color_file.c
+                ${PORT}/sdl/custom_color.c PROPERTIES COMPILE_OPTIONS "${NET_SAN}")
             target_link_options(${TARGET} PRIVATE ${NET_SAN})
         endif()
         target_include_directories(${TARGET} PRIVATE ${PORT}/net ${PORT}/ext/monocypher ${GEN})

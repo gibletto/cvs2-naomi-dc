@@ -281,7 +281,10 @@ same on a PC, a MiSTer or a 3DS. If the sums ever differ, the match ends and say
 ### Safety
 
 - Nothing from the network is loaded as game state or run by the game. The other side only sends checked handshake
-  details, button presses and checksums. Saves are never read, written or sent.
+  details, button presses, checksums and fighters' colours. Saves are never read, written or sent.
+- Custom colours are sent as plain colour values, never as the PNG. Each side checks what comes: the exact size, a real
+  fighter, and no see-through colours. They only change what's drawn, not the game. `custom_colors = off` or `mine`
+  hides the other player's.
 - Over the internet, you can only join with the code's key. The host checks that first, so someone scanning for
   games learns nothing. A LAN or VPN join doesn't need a key.
 - The host doesn't keep anything for a hello, so fake ones can't hold up the game.
@@ -296,7 +299,7 @@ same on a PC, a MiSTer or a 3DS. If the sums ever differ, the match ends and say
 - A session gives up if it hasn't started within a minute, or if it goes quiet for 10 seconds.
 
 The game runs as native code, so a player who found a way to steer it could reach your machine. Only button presses
-get through to it, but still: only play with people you trust, and use a relay to keep your address from them.
+and colours get through to it, but still: only play with people you trust, and use a relay to keep your address from them.
 
 ### Finding each other
 

@@ -25,6 +25,7 @@
 #include "naomi_input.h"
 #include "rd.h"
 #include "../nl/nl_port.h"
+#include "../sdl/custom_color.h"
 #include "rd_gl1.h"
 #include "frame_log.h"
 #include "snd.h"
@@ -291,6 +292,9 @@ static void settings_poll(void) {
         snprintf(text, sizeof text, "%d", value < 0 ? 0 : value > RD_HEIGHT / 4 ? RD_HEIGHT / 4 : value);
         config_set("crop", text);
         host_log("settings: crop set to %s, taken at the next start", text);
+    } else if (asked && which == MISTER_SET_PALETTES && value >= 0 && value < 3) {
+        custom_color_turn(value - custom_color_shown());
+        host_log("settings: palettes set to %s", custom_color_word());
     } else if (asked && which == MISTER_SET_VOLUME) {
         snd_save_volume(value);
         host_log("settings: volume set to %d", snd_volume());
@@ -309,6 +313,10 @@ static void settings_poll(void) {
         host_unlock = value != 0;
         config_set("unlock", host_unlock ? "all" : "off");
         host_log("settings: unlock set to %s, from the next game on", host_unlock ? "all" : "off");
+    } else if (asked && which == MISTER_SET_BOSS) {
+        host_boss_rush = value != 0;
+        config_set("boss_rush", host_boss_rush ? "on" : "off");
+        host_log("settings: boss rush set to %s, from the next game on", host_boss_rush ? "on" : "off");
     } else if (asked && which == MISTER_SET_REGION && !dc && value >= 0 && value < HOST_COUNTRIES) {
         config_set("country", host_country_names[value]);
         host_log("settings: country set to %s, taken at the next start", host_country_names[value]);
@@ -338,13 +346,16 @@ static void settings_poll(void) {
     values[MISTER_SET_CROP] = (int8_t)(crop >= 0 ? crop_saved() : -1);
     values[MISTER_SET_VOLUME] = (int8_t)snd_volume();
     values[MISTER_SET_UNLOCK] = (int8_t)(host_unlock != 0);
+    values[MISTER_SET_BOSS] = (int8_t)(host_boss_rush != 0);
     values[MISTER_SET_REGION] = (int8_t)config_country();
+    values[MISTER_SET_PALETTES] = (int8_t)custom_color_shown();
 #ifdef CVS2_NETPLAY
     values[MISTER_SET_LOBBY] = (int8_t)lobby_meeting();
     values[MISTER_SET_NETSTATS] = (int8_t)net_opt_stats();
     state |= MISTER_SETS_LOBBY;
 #endif
-    state |= MISTER_SETS_VOLUME | MISTER_SETS_UNLOCK | (dc ? 0 : MISTER_SETS_TESTMENU | MISTER_SETS_REGION);
+    state |= MISTER_SETS_VOLUME | MISTER_SETS_UNLOCK | MISTER_SETS_BOSS | MISTER_SETS_PALETTES;
+    state |= dc ? 0 : MISTER_SETS_TESTMENU | MISTER_SETS_REGION;
     state |= crop >= 0 && crop_saved() != crop ? MISTER_SETS_WAITING : 0;
     state |= arcade && config_country() != host_arcade.country ? MISTER_SETS_WAITING : 0;
     mister_settings_state(state, values, (int)sizeof values);
@@ -1483,6 +1494,7 @@ int main(int argc, char** argv) {
     }
     pace_init();
     rd_quality(config_get("render"));
+    custom_color_start();
     fl_timing = getenv("CVS2_LOAD_TIMES") != NULL && atoi(getenv("CVS2_LOAD_TIMES")) != 0;
     if (getenv("CVS2_STALL_MS") != NULL) {
         stall_us = (uint64_t)atoi(getenv("CVS2_STALL_MS")) * 1000u;
@@ -1644,6 +1656,7 @@ int main(int argc, char** argv) {
             if (net_t0 == 0) {
                 net_behind();
             }
+            custom_color_net();
         } else
 #endif
         {

@@ -10,7 +10,11 @@
 
 #define UPDATE_REPO "gibletto/cvs2-naomi-dc"
 
-void update_start(void);            /* at the start: the check, in the background, unless update_check = off */
+void update_start(void);            /* at the start: update_ask, unless update_check = off */
+void update_ask(void);              /* a check, in the background; nothing while one is going */
+int update_can_ask(void);           /* 0 in a build without a version */
+enum { UPDATE_NOT_ASKED, UPDATE_ASKING, UPDATE_CHECKED, UPDATE_UNKNOWN };
+int update_asked(void);             /* how the last check went; UPDATE_UNKNOWN: it failed. The game's thread only */
 const char* update_newer(void);     /* a newer release's version once it's known, else NULL */
 const char* update_this(void);      /* this build's version, or "DEV" */
 void update_open(void);             /* the releases page in the browser */
