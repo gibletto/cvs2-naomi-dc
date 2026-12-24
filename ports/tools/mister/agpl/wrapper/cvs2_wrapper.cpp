@@ -534,14 +534,14 @@ int net_rows(char (*line)[32], int max, menu_page_t *page)
 			put_line(line[n++], "On screen:", v >= 0 && v < 4 ? kStats[v] : "?");
 		}
 		pick(NROW_MODE);
-		put_line(line[n++], "Mode:", g_net_delay_based ? "No rollback" : "Rollback");
+		put_line(line[n++], "Mode:", g_net_delay_based ? "Delay" : "Rollback");
 		pick(NROW_DELAY);
 		strcpy(line[n++], " Input delay:");
 		snprintf(line[n++], 32, "    %s", kDelayNames[g_net_delay]);
 		line[n++][0] = 0;
 		if (g_net_delay_based)
 		{
-			strcpy(line[n++], " No rollback: both play the");
+			strcpy(line[n++], " Delay: both play the");
 			strcpy(line[n++], " longer of the two delays.");
 		}
 		else if (g_net_delay == 0)
@@ -582,7 +582,7 @@ int net_rows(char (*line)[32], int max, menu_page_t *page)
 		line[n++][0] = 0;
 		snprintf(v, sizeof(v), ping != ~0u ? "%u ms" : "-", (unsigned)ping);
 		put_line(line[n++], "Ping:", v);
-		put_line(line[n++], "Mode:", st & 0x100 ? "No rollback" : "Rollback");
+		put_line(line[n++], "Mode:", st & 0x100 ? "Delay" : "Rollback");
 		snprintf(v, sizeof(v), st & 0x400 ? "%u (auto)" : "%u", (unsigned)(st >> 16 & 0xFF));
 		put_line(line[n++], "Input delay:", v);
 	}

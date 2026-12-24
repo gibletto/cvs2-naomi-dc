@@ -27,7 +27,8 @@ typedef struct {
     int doing;              /* LOBBY_OPEN: hosting, LOBBY_IDLE: takes challenges; only these have version, mode and edition */
     char id[12], name[LOBBY_NAME], region[4], version[20], mode[12], edition[12];
     int ignored;            /* IGNORE_*: this side's choice, that they can't ask it to play */
-    int ping;               /* the server's guess, in ms; 0 for none */
+    int asks_direct;        /* who asks to join: they'd like to play without the relay */
+    int ping, direct;       /* the server's guesses in ms, through the relay and straight to each other; 0 for none */
 } LOBBY_GAME;
 
 void lobby_open(void);                      /* connect; signs in first on a device that hasn't */
@@ -48,14 +49,17 @@ int lobby_games(void);                      /* the others there: in the order ab
 const LOBBY_GAME* lobby_game(int i);
 int lobby_same(const LOBBY_GAME* g);        /* its version is this one's */
 int lobby_newer(const LOBBY_GAME* g);       /* 1: its version is newer than this one's, -1: older, 0: can't say */
+int lobby_direct_better(const LOBBY_GAME* g);   /* the relay is far out of the way: much faster if both chose direct */
 void lobby_host(int on);                    /* this side's game listed, or taken off */
 int lobby_hosting(void);
 void lobby_relist(void);                    /* a setting changed: the others hear of it once it stays put */
-void lobby_join(int i);                     /* that player's game, or a challenge to them */
+void lobby_join(int i, int direct);         /* that player's game, or a challenge to them; direct: without the relay if they
+                                               agree, for this match */
 const LOBBY_GAME* lobby_asking(void);             /* whose game this side is joining, or NULL */
 void lobby_cancel(void);
 const LOBBY_GAME* lobby_asked(void);        /* who asks to join this side's game (id, name and region), or NULL */
-void lobby_answer(int yes);
+enum { ANSWER_NO, ANSWER_YES, ANSWER_DIRECT };
+void lobby_answer(int answer);              /* direct, for this match, only happens when they asked for it too */
 void lobby_ignore(const LOBBY_GAME* g, int how);        /* IGNORE_* */
 
 /* the meeting, from LOBBY_MATCHED till lobby_meet_end */

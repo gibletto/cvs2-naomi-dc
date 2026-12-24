@@ -429,8 +429,9 @@ else()
         endif()
     else()
     set(FRONT_SOURCES ${PORT}/sdl/main_sdl.c ${PORT}/sdl/hunt.c ${PORT}/sdl/start.c ${PORT}/sdl/input_sdl.c ${PORT}/sdl/menu_sdl.c
-        ${PORT}/sdl/sdl_audio.c ${PORT}/sdl/sdl_save.c ${PORT}/sdl/menu_font.c ${PORT}/sdl/menu_look.c ${PORT}/sdl/front_art.c
-        ${PORT}/sdl/front_ground.c ${PORT}/sdl/diag.c ${PORT}/sdl/update_check.c ${PORT}/sdl/update_install.c)
+        ${PORT}/sdl/sdl_audio.c ${PORT}/sdl/sdl_save.c ${PORT}/sdl/menu_font.c ${PORT}/sdl/menu_look.c
+        ${PORT}/sdl/menu_words.c ${PORT}/sdl/front_art.c ${PORT}/sdl/front_ground.c ${PORT}/sdl/diag.c
+        ${PORT}/sdl/update_check.c ${PORT}/sdl/update_install.c)
     # the update check knows the build's version (a release's 0.9.8; dev, or a commit's, checks nothing)
     if(DEFINED CVS2_VERSION)
         set_property(SOURCE ${PORT}/sdl/update_check.c APPEND PROPERTY COMPILE_DEFINITIONS CVS2_VERSION_STR="${CVS2_VERSION}")
@@ -986,7 +987,7 @@ function(cvs2_executable TARGET)
     endif()
     if(CVS2_NETPLAY)
         set(NET_SOURCES ${PORT}/net/net_play.c ${PORT}/net/net_udp.c ${PORT}/net/net_code.c ${PORT}/net/net_relay.c
-            ${PORT}/net/lobby_relay.c
+            ${PORT}/net/lobby_relay.c ${PORT}/net/lobby_turn.c ${PORT}/net/net_turn.c
             ${PORT}/ext/monocypher/monocypher.c)
         set(LOBBY_SOURCES ${PORT}/net/lobby.c ${PORT}/net/lobby_link.c ${PORT}/net/qr.c ${PORT}/net/net_opts.c
             ${PORT}/net/net_stats.c ${PORT}/net/net_report.c ${PORT}/net/lobby_report.c
@@ -996,7 +997,7 @@ function(cvs2_executable TARGET)
         endif()
         if(CVS2_MISTER)
             target_sources(${TARGET} PRIVATE ${PORT}/mister/mister_net.c ${NET_SOURCES} ${LOBBY_SOURCES}
-                ${PORT}/mister/mister_lobby.c ${PORT}/sdl/menu_look.c)
+                ${PORT}/mister/mister_lobby.c ${PORT}/sdl/menu_look.c ${PORT}/sdl/menu_words.c)
         elseif(NINTENDO_3DS)
             target_sources(${TARGET} PRIVATE ${PORT}/ctr/ctr_net.c ${PORT}/ctr/ctr_netmenu.c ${NET_SOURCES})
         else()

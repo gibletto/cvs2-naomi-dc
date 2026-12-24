@@ -303,6 +303,9 @@ static const struct {
       "Whether a newer release is out: on or off. At most once a day, at the start, it asks GitHub for the latest\n"
       "release's version (GitHub sees your IP address). A newer one shows in F1 with UPDATE NOW. Nothing is downloaded\n"
       "unless you pick that; then the release's package is checked against its signature before it's used" },
+    { "menu_language", "auto", ON_PC | ON_MISTER, NEEDS_ANY,
+      "The menus' language: en, ja or auto (the computer's; the MiSTer's is English). F5, or Y on a pad, changes it\n"
+      "in the menus, and button 3 in the MiSTer's lobby. The game's own language isn't this one" },
 #ifdef CVS2_NETPLAY
     { "net_lobby", "https://decomp-lobby.com", ON_PC | ON_MISTER, NEEDS_ANY,
       "The online lobby's server (PLAY ONLINE on the netplay page). It's only contacted once you open the lobby" },

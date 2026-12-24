@@ -11,6 +11,7 @@
 #include "lobby.h"
 #include "lobby_link.h"
 #include "lobby_report.h"
+#include "lobby_turn.h"
 #include "net_opts.h"
 #include "net_report.h"
 
@@ -28,7 +29,9 @@
 #define DEVICE "Linux%20PC"
 #endif
 
-enum { ASKS = 8, WORDS = 10, IGNORES = 50, NO_ANSWER_MS = 45000, MEET_MS = 60000, CODE_MS = 8000, RELIST_MS = 1000 };
+enum { ASKS = 8, WORDS = 10, IGNORES = 50, NO_ANSWER_MS = 45000, MEET_MS = 60000, CODE_MS = 8000, RELIST_MS = 1000,
+       LOGIN_MS = 600000, LOGIN_AGAIN_MS = 60000, LOGIN_SOON_MS = 5000,
+       DIRECT_MS = 30 /* about two frames */ };
 
 static LINK* sock;                  /* the lobby; kept during a match, so the others see this side playing */
 static LINK* meet_sock;             /* the meeting */
@@ -40,6 +43,7 @@ static char note[168], token[80], fresh[80], name[LOBBY_NAME], my_id[12], code[1
 static LOBBY_GAME games[LOBBY_GAMES], asks[ASKS];
 static int ngames, nasks;
 static char ignored[IGNORES][LOBBY_NAME];   /* for the session, by name: told again to each new connection */
+static int once_direct;             /* the player chose direct for the match they asked for or said yes to */
 static LOBBY_GAME asking;           /* id "" when nobody is */
 static char room[ROOM_CODE + 1];    /* the private lobby to be in: its code, "new" to make one, "" for the public one */
 static int room_in;                 /* it let this side in */
@@ -82,6 +86,8 @@ static void say(const char* text) {
     }
 }
 
+static void renew_login(void);
+
 static void drop(void) {
     link_close(sock);
     sock = NULL;
@@ -102,7 +108,7 @@ static void connect_now(void) {
     drop();
     signing_in = token[0] == 0;
     state = LOBBY_OPENING;
-    snprintf(path, sizeof path, "/api/lobby?game=" GAME "%s%s", room[0] != 0 ? "&room=" : "", room);
+    snprintf(path, sizeof path, "/api/lobby?game=" GAME "%s%s%s", tway_works() ? "&turn=1" : "", room[0] != 0 ? "&room=" : "", room);
     sock = link_open(server(), signing_in ? "/api/device?game=" GAME "&label=" DEVICE : path,
                      signing_in ? NULL : token);
     if (sock == NULL) {
@@ -206,11 +212,15 @@ static void put_in(const LOBBY_GAME* g) {
 }
 
 static void set_game(LOBBY_GAME* g, char** w, int n) {
+    const char* ping = n >= 8 ? w[7] : n >= 5 ? w[4] : "";      /* RELAY/DIRECT, or one number */
+    const char* direct = strchr(ping, '/');
     memset(g, 0, sizeof *g);
     snprintf(g->id, sizeof g->id, "%s", w[1]);
     snprintf(g->name, sizeof g->name, "%s", w[2]);
     snprintf(g->region, sizeof g->region, "%s", w[3]);
-    g->ping = n >= 8 ? atoi(w[7]) : n >= 5 ? atoi(w[4]) : 0;
+    g->ping = atoi(ping);
+    g->direct = direct != NULL ? atoi(direct + 1) : 0;
+    g->asks_direct = n == 6 && strcmp(w[5], "direct") == 0;
     if (n == 9 || n == 6) {
         g->ignored = strcmp(w[n - 1], "always") == 0 ? IGNORE_ALWAYS : strcmp(w[n - 1], "session") == 0 ? IGNORE_SESSION : IGNORE_NO;
     }
@@ -379,6 +389,7 @@ void lobby_tick(double now_ms) {
     if (token[0] != 0) {
         report_tick(now_ms, GAME, token);
     }
+    renew_login();
     if (state == LOBBY_OPENING && sock == NULL && now >= retry_at) {
         connect_now();
     }
@@ -452,6 +463,10 @@ void lobby_host(int on) {
     }
 }
 
+int lobby_direct_better(const LOBBY_GAME* g) {
+    return g->direct > 0 && g->ping - g->direct >= DIRECT_MS;
+}
+
 int lobby_same(const LOBBY_GAME* g) {
     return g->version[0] == 0 || strcmp(g->version, CVS2_VERSION_STR[0] != 0 ? CVS2_VERSION_STR : "DEV") == 0;
 }
@@ -474,7 +489,11 @@ int lobby_newer(const LOBBY_GAME* g) {
     return (theirs[i] > ours[i]) - (theirs[i] < ours[i]);
 }
 
-void lobby_join(int i) {
+static int wants_direct(void) {
+    return net_opt_direct() || once_direct;
+}
+
+void lobby_join(int i, int direct) {
     char line[LINK_LINE];
     if (state != LOBBY_IN || i < 0 || i >= ngames || asking.id[0] != 0) {
         return;
@@ -494,7 +513,9 @@ void lobby_join(int i) {
     }
     asking = games[i];
     asked_at = now;
-    snprintf(line, sizeof line, "JOIN %s %s", asking.id, asking.version);
+    once_direct = direct;
+    /* a server that tells both pings knows the last word */
+    snprintf(line, sizeof line, "JOIN %s %s%s", asking.id, asking.version, wants_direct() && asking.direct > 0 ? " direct" : "");
     say(line);
 }
 
@@ -505,10 +526,13 @@ void lobby_cancel(void) {
     }
 }
 
-void lobby_answer(int yes) {
+void lobby_answer(int answer) {
     char line[LINK_LINE];
     if (nasks > 0) {
-        snprintf(line, sizeof line, "%s %s", yes ? "ACCEPT" : "DENY", asks[0].id);
+        snprintf(line, sizeof line, "%s %s", answer != ANSWER_NO ? "ACCEPT" : "DENY", asks[0].id);
+        if (answer != ANSWER_NO) {      /* a no leaves the choice made for the player being asked */
+            once_direct = answer == ANSWER_DIRECT;
+        }
         say(line);
         take_out(asks, &nasks, asks[0].id);
     }
@@ -595,7 +619,10 @@ const LOBBY_GAME* lobby_asked(void) {
 static char meet_id[24], meet_name[LOBBY_NAME];
 static int meet_host, met, told, meet_over;
 static int way, way_told;                       /* lobby_meet_way's */
-static char relay_at[48], relay_ticket[84];
+static char relay_at[48], relay_ticket[TWAY_LOGIN];
+static int by_turn;                             /* the relay is a TURN service, and the ticket a login for it */
+static LINK* login_sock;                        /* asking for the next one */
+static double login_at, login_asked;            /* when to, and when it last did */
 static int way_ask;                             /* no relay: 1 the player is asked, 2 they said yes or chose it before */
 static double meet_from, meet_retry;
 
@@ -612,12 +639,51 @@ static int meet(const char* side, const char* id, const char* with) {
 }
 
 void lobby_meet_end(void) {
+    link_close(login_sock);
+    login_sock = NULL;
     link_close(meet_sock);
     meet_sock = NULL;
     meet_id[0] = meet_name[0] = 0;
-    meet_host = met = told = meet_over = way = way_told = way_ask = 0;
+    meet_host = met = told = meet_over = way = way_told = way_ask = by_turn = 0;
     memset(relay_ticket, 0, sizeof relay_ticket);
     meet_from = meet_retry = 0;
+}
+
+static double login_ms(void) {
+    const char* e = getenv("CVS2_LOGIN_MS");        /* tests: sooner */
+    return e != NULL ? atof(e) : LOGIN_MS;
+}
+
+/* A login for the TURN service is short, in case it gets out, so a match asks for another long before it ends. On a
+   connection of its own, as the lobby's may have dropped */
+static void renew_login(void) {
+    char line[LINK_LINE], *w[WORDS];
+    if (!by_turn || meet_id[0] == 0) {
+        return;
+    }
+    if (login_at - now > login_ms() || login_asked > now) {     /* a front's clock in a match isn't the one it waited by */
+        login_at = now + login_ms();
+        login_asked = 0;
+    }
+    if (login_sock == NULL && (now >= login_at || (tway_wants() && now - login_asked >= LOGIN_SOON_MS))) {
+        login_asked = now;
+        snprintf(line, sizeof line, "/api/login?game=" GAME "&id=%s", meet_id);
+        login_sock = link_open(server(), line, token);
+        login_at = now + LOGIN_AGAIN_MS;
+    }
+    if (login_sock != NULL && link_read(login_sock, line)) {
+        if (split(line, w) >= 4 && strcmp(w[0], "TURN") == 0) {
+            tway_login(w[2], w[3]);
+            login_at = now + login_ms();
+        }
+        link_wipe(line, sizeof line);
+        link_close(login_sock);
+        login_sock = NULL;
+    }
+    if (login_sock != NULL && (link_state(login_sock) == LINK_OVER || now >= login_at)) {
+        link_close(login_sock);
+        login_sock = NULL;
+    }
 }
 
 int lobby_meeting(void) {
@@ -670,13 +736,13 @@ int lobby_meet_tick(double now_ms, const char* own, int port, char theirs[24], i
         meet_from = now_ms;
     }
     if (meet_sock == NULL && now_ms >= meet_retry) {
-        snprintf(line, sizeof line, "/api/match?game=" GAME "&id=%s", meet_id);
+        snprintf(line, sizeof line, "/api/match?game=" GAME "&id=%s%s", meet_id, tway_works() ? "&turn=1" : "");
         meet_sock = link_open(server(), line, token);
         told = way_told = 0;
         meet_retry = now_ms + 3000;
     }
     if (meet_sock != NULL && !way_told && link_state(meet_sock) == LINK_OPEN) {
-        link_say(meet_sock, net_opt_direct() || way_ask == 2 ? "WAY direct" : "WAY relay");
+        link_say(meet_sock, wants_direct() || way_ask == 2 ? "WAY direct" : "WAY relay");
         way_told = 1;
     }
     while (meet_sock != NULL && link_read(meet_sock, line)) {
@@ -693,12 +759,23 @@ int lobby_meet_tick(double now_ms, const char* own, int port, char theirs[24], i
                 link_wipe(line, sizeof line);
                 return 0;       /* the front starts the session before the rest is read */
             }
-            if (strcmp(w[0], "DIRECT") == 0 && (net_opt_direct() || way_ask == 2)) {
+            if (strcmp(w[0], "TURN") == 0 && n >= 4 && strlen(w[1]) < sizeof relay_at &&
+                strlen(w[2]) + strlen(w[3]) + 1 < sizeof relay_ticket) {
+                snprintf(relay_at, sizeof relay_at, "%s", w[1]);
+                snprintf(relay_ticket, sizeof relay_ticket, "%s %s", w[2], w[3]);
+                way = 2;
+                by_turn = 1;
+                login_at = now_ms + login_ms();
+                login_asked = 0;
+                link_wipe(line, sizeof line);
+                return 0;
+            }
+            if (strcmp(w[0], "DIRECT") == 0 && (wants_direct() || way_ask == 2)) {
                 way = 1;
                 return 0;
             }
             if (strcmp(w[0], "NOWAY") == 0) {
-                way_ask = way_ask == 2 || net_opt_direct() ? 2 : 1;
+                way_ask = way_ask == 2 || wants_direct() ? 2 : 1;
                 meet_from = now_ms;     /* time to answer */
             } else if (strcmp(w[0], "NO") == 0) {
                 return meet_failed(n > 1 && strcmp(w[1], "limit") == 0 ? "One of you has used up the relay for today"
@@ -713,7 +790,7 @@ int lobby_meet_tick(double now_ms, const char* own, int port, char theirs[24], i
             met = came = 1;
         }
     }
-    if (way == 2 && !meet_host) {
+    if (way == 2 && !by_turn && !meet_host) {
         own = "NONE";           /* the relay gives the host nothing to open */
     }
     if (meet_sock != NULL && way != 0 && !told && link_state(meet_sock) == LINK_OPEN &&

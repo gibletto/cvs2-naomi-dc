@@ -163,13 +163,13 @@ buttons are its X Y L A B R. A `gamecontrollerdb.txt` next to the executable add
 | F11, Alt+Enter               | full screen, `desktop` or `exclusive` (F1's FULL SCREEN)          |
 | Escape                       | quit                                                              |
 
-The F1 menu has four tabs; Tab or a shoulder button changes the tab, and Shift+Tab goes back. The mouse works too. On
+The F1 menu has five tabs; Tab or a shoulder button changes the tab, and Shift+Tab goes back. The mouse works too. On
 CONTROLS, Enter sets that control and then each one below it from the keys or buttons you press in turn (F2 or holding
 Back skips one, Escape or holding Start finishes), Delete puts its default back, and Escape closes the menu. SETTINGS has
-the sound, the arcade's free play, unlock all, the Dreamcast's language, the arcade disc, the test program and a
-restart. DISPLAY has the renderer, the picture, scaling and full screen, and the game's speed, vsync and VRR, all
-taking effect at once. NETPLAY hosts or joins a game. `cvs2.cfg` keeps the controls one per
-line (`p1 b1 = key:A, pad:x`), along with the settings and the window size.
+the menus' language (F5 and the button at the top right change it too), the arcade's free play, unlock all,
+the Dreamcast's language, the arcade disc, the test program and a restart. DISPLAY has the renderer, the picture,
+scaling and full screen, and the game's speed, vsync and VRR, all taking effect at once. SOUND has the volume, the
+output and its mode. NETPLAY hosts or joins a game. `cvs2.cfg` keeps the controls one per line (`p1 b1 = key:A, pad:x`), along with the settings and the window size.
 
 F2 runs the arcade's own test program (the game's settings, its book-keeping and the board's tests). Its EXIT goes
 back to the game.

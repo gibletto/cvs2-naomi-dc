@@ -314,6 +314,18 @@ static int send_all(LINK* l, WIRE* w, const void* p, size_t n) {
     return 1;
 }
 
+/* the size of the frame at buf, which starts at *head: past 125 letters it's in two bytes of its own. -1: not all of
+   that is here yet */
+static int frame_size(const char* buf, int n, int* head) {
+    const unsigned char* b = (const unsigned char*)buf;
+    int size = n >= 2 ? b[1] & 127 : -1;
+    *head = size > 125 ? 4 : 2;
+    if (size == 126) {
+        return n >= 4 ? b[2] << 8 | b[3] : -1;
+    }
+    return size == 127 ? LINK_LINE : size;      /* longer than anything the lobby says */
+}
+
 /* a client's frames are masked, with a new key each */
 static int frame(LINK* l, WIRE* w, int op, const char* s, size_t n) {
     unsigned char f[8 + LINK_LINE], *key = f + 2;
@@ -405,19 +417,20 @@ static void talk(LINK* l, WIRE* w) {
         char line[LINK_LINE];
         size_t got = 0;
         int e, len;
-        while (n >= 2 && n >= 2 + (len = buf[1] & 127)) {
+        while ((len = frame_size(buf, n, &head)) >= 0) {
             int op = buf[0] & 15;
-            if (len > 125 || (buf[0] & 0x80) == 0 || (buf[1] & 0x80) != 0 || op == 8 || (op != 1 && op != 9 && op != 10)) {
+            if (len >= LINK_LINE || (buf[0] & 0x80) == 0 || (buf[1] & 0x80) != 0 || op == 8 || (op != 1 && op != 9 && op != 10) ||
+                (op != 1 && len > 125)) {
                 frame(l, w, 8, "", 0);      /* a goodbye, or nothing the lobby says */
                 return;
             }
-            if (op == 9 ? !frame(l, w, 10, buf + 2, (size_t)len) : op == 1 && !heard(l, buf + 2, (size_t)len)) {
+            if (n < head + len) {
+                break;
+            }
+            if (op == 9 ? !frame(l, w, 10, buf + head, (size_t)len) : op == 1 && !heard(l, buf + head, (size_t)len)) {
                 return;
             }
-            memmove(buf, buf + 2 + len, (size_t)(n -= 2 + len));
-        }
-        if (n >= 2 && (buf[1] & 127) > 125) {
-            return;
+            memmove(buf, buf + head + len, (size_t)(n -= head + len));
         }
         while (take_line(l, &l->out, line)) {
             if (!frame(l, w, 1, line, strlen(line))) {

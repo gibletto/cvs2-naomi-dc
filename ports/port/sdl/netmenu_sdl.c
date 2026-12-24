@@ -16,6 +16,7 @@
 #include "net_code.h"
 #include "menu_font.h"
 #include "menu_look.h"
+#include "menu_words.h"
 #include "netmenu_sdl.h"
 #include "lobby.h"
 #include "lobby_view.h"
@@ -44,29 +45,31 @@ enum { SCALE = 2, CW = 6 * SCALE, CH = 16, LEFT = 32, TOP = 16, FIELD = 40 };   
 static uint32_t* dst;
 static int dst_w, dst_h, line_h = CH;
 
-static void text_at(int col, int line, const char* s, uint32_t color) {
-    char c[2] = { 0, 0 };
-    int x = LEFT + col * CW;
-    for (; *s != 0 && x + CW <= dst_w - LEFT / 2; s++, x += CW) {
-        c[0] = *s;
-        menu_text(dst, dst_w, dst_h, x, TOP + line * line_h, c, color, SCALE);
+/* the connecting screens' lines are close together: taller letters take more room, the last two from the bottom */
+static int line_top(int line) {
+    if (line_h == CH && words_japanese()) {
+        return line > 20 ? dst_h - 34 - (25 - line) * 24 : TOP + line * 22;
     }
+    return TOP + line * line_h;
 }
 
-/* broken at spaces to the screen's width; the line below it */
+static void text_at(int col, int line, const char* s, uint32_t color) {
+    char buf[200];
+    int x = LEFT + col * CW;
+    s = tr(s);
+    snprintf(buf, sizeof buf, "%.*s", menu_clip(s, dst_w - LEFT / 2 - x, SCALE), s);
+    menu_text(dst, dst_w, dst_h, x, line_top(line), buf, color, SCALE);
+}
+
+/* broken between words to the screen's width; the line below it */
 static int wrapped(int line, const char* s, uint32_t color) {
-    int cols = (dst_w - LEFT - LEFT / 2) / CW;
-    char buf[160];
+    char buf[200];
+    s = tr_said(s);
     while (*s != 0) {
-        int n = (int)strlen(s), cut = n;
-        if (n > cols) {
-            for (cut = cols; cut > 0 && s[cut] != ' '; cut--) {
-            }
-            cut = cut > 0 ? cut : cols;
-        }
-        snprintf(buf, sizeof buf, "%.*s", cut, s);
+        int n = menu_fit(s, dst_w - LEFT - LEFT / 2, SCALE);
+        snprintf(buf, sizeof buf, "%.*s", n, s);
         text_at(0, line++, buf, color);
-        s += cut;
+        s += n;
         while (*s == ' ') {
             s++;
         }
@@ -186,7 +189,7 @@ static void field_draw(const FIELD_TEXT* f, int line, uint32_t color, int cursor
     text_at(2, line, shown, color);
     if (f->editing) {
         char c[2] = { f->text[field_at(f)], 0 };
-        int x = LEFT + (2 + field_at(f)) * CW, y = TOP + line * line_h, i, j;
+        int x = LEFT + (2 + field_at(f)) * CW, y = line_top(line), i, j;
         for (j = -1; j < 7 * SCALE + 1; j++) {
             for (i = -1; i < 5 * SCALE + 1; i++) {
                 if (x + i >= 0 && x + i < dst_w && y + j >= 0 && y + j < dst_h) {
@@ -304,14 +307,14 @@ static void act(int up, int down, int left, int right, int enter, int back) {
 }
 
 static int line_mid(int line) {
-    return TOP + line * line_h + line_h / 2 - 4;
+    return line_top(line) + line_h / 2 - 4;
 }
 
 /* a value between its arrows, as the menu's other tabs have them */
 static void value_at(int line, const char* v, int chosen) {
     text_at(14, line, "<", LOOK_ARROW);
     text_at(16, line, v, chosen ? LOOK_PICK : LOOK_VALUE);
-    text_at(17 + (int)strlen(v), line, ">", LOOK_ARROW);
+    menu_text(dst, dst_w, dst_h, LEFT + 17 * CW + menu_width(tr(v), SCALE), line_top(line), ">", LOOK_ARROW, SCALE);
 }
 
 /* under the F1 menu's tab bar, on its backing, with lh its line height; foot: the help's last line */
@@ -324,10 +327,10 @@ void netmenu_draw(uint32_t* frame, int w, int h, int lh, int foot) {
     look_box(dst, w, h, LEFT - 10, line_mid(9), w - 10, line_mid(lines[ROW_STATS] + 1), LOOK_NETPLAY, "OPTIONS");
     for (i = 0; i < ROWS; i++) {
         if (i == row && !menu_news_chosen()) {
-            look_fill(dst, w, h, LEFT - 6, TOP + lines[i] * line_h - 2, w - 14,
-                      TOP + (lines[i] + (i == ROW_JOIN ? 2 : 1)) * line_h - 3, LOOK_NETPLAY & 0xFFFFFFu, 96);
-            look_fill(dst, w, h, LEFT - 6, TOP + lines[i] * line_h - 2, LEFT - 4,
-                      TOP + (lines[i] + (i == ROW_JOIN ? 2 : 1)) * line_h - 3, LOOK_NETPLAY & 0xFFFFFFu, 255);
+            look_fill(dst, w, h, LEFT - 6, line_top(lines[i]) - 2, w - 14,
+                      line_top(lines[i] + (i == ROW_JOIN ? 2 : 1)) - 3, LOOK_NETPLAY & 0xFFFFFFu, 96);
+            look_fill(dst, w, h, LEFT - 6, line_top(lines[i]) - 2, LEFT - 4,
+                      line_top(lines[i] + (i == ROW_JOIN ? 2 : 1)) - 3, LOOK_NETPLAY & 0xFFFFFFu, 255);
         }
         text_at(1, lines[i], names[i], i == row && !menu_news_chosen() ? LOOK_VALUE : LOOK_LABEL);
     }
@@ -498,6 +501,8 @@ static void lobby_event(const SDL_Event* e) {
 void netmenu_lobby_mouse(int click, int x, int y) {
     if (click == SDL_BUTTON_RIGHT) {
         lobby_do(0, 0, 0, 0, 0, 1);
+    } else if (click == SDL_BUTTON_LEFT && look_language_at(x, y)) {
+        words_turn();
     } else if (lobby_view_point(x, y) && click == SDL_BUTTON_LEFT) {
         lobby_do(0, 0, 0, 0, 1, 0);
     }
@@ -555,7 +560,8 @@ void netmenu_lobby_draw(uint32_t* frame, int w, int h) {
     begin(frame, w, h);
     if (lobby_meeting()) {
         text_at(0, 2, "PLAYING", WHITE);
-        text_at(8, 2, lobby_meet_name(), YELLOW);
+        menu_text(dst, dst_w, dst_h, LEFT + menu_width(tr("PLAYING"), SCALE) + CW, line_top(2), lobby_meet_name(),
+                  YELLOW, SCALE);
         text_at(0, 4, "CONNECTING...", WHITE);
         if (net_waited()) {
             text_at(0, 7, "STILL TRYING. SOME ROUTERS BLOCK THIS.", GREY);
@@ -563,7 +569,7 @@ void netmenu_lobby_draw(uint32_t* frame, int w, int h) {
         if (net_other_version()) {
             text_at(0, 10, "BOTH NEED THE SAME RELEASE.", YELLOW);
         }
-        text_at(0, 25, "ESC/B CANCEL", GREY);
+        look_hint(dst, dst_w, dst_h, LEFT, line_top(25), "ESC/B CANCEL", SCALE);
         return;
     }
     text_at(0, 2, net_doing(), WHITE);
@@ -593,13 +599,15 @@ void netmenu_lobby_draw(uint32_t* frame, int w, int h) {
         text_at(0, y + 4, "BOTH NEED THE SAME RELEASE.", YELLOW);
     }
     if (theirs.editing) {
-        text_at(0, 24, "UP/DOWN LETTER   LEFT/RIGHT MOVE", GREY);
-        text_at(0, 25, "A ENTER   B DONE", GREY);
+        look_hint(dst, dst_w, dst_h, LEFT, line_top(24), "UP/DOWN LETTER   LEFT/RIGHT MOVE", SCALE);
+        look_hint(dst, dst_w, dst_h, LEFT, line_top(25), "A ENTER   B DONE", SCALE);
     } else if (net_hosting() && !net_relayed()) {
-        text_at(0, 24, net_code()[0] != 0 ? "CTRL+C/Y COPY   CTRL+V PASTE" : "CTRL+V PASTE", GREY);
-        text_at(0, 25, "ESC/B CANCEL", GREY);
+        look_hint(dst, dst_w, dst_h, LEFT, line_top(24),
+                  net_code()[0] != 0 ? "CTRL+C/Y COPY   CTRL+V PASTE" : "CTRL+V PASTE", SCALE);
+        look_hint(dst, dst_w, dst_h, LEFT, line_top(25), "ESC/B CANCEL", SCALE);
     } else {
-        text_at(0, 25, net_code()[0] != 0 ? "CTRL+C/Y COPY   ESC/B CANCEL" : "ESC/B CANCEL", GREY);
+        look_hint(dst, dst_w, dst_h, LEFT, line_top(25),
+                  net_code()[0] != 0 ? "CTRL+C/Y COPY   ESC/B CANCEL" : "ESC/B CANCEL", SCALE);
     }
 }
 
@@ -684,7 +692,8 @@ int netmenu_lobby_event(const SDL_Event* e) {
 void netmenu_said_draw(uint32_t* frame, int w, int h, const char* text, int back) {
     begin(frame, w, h);
     wrapped(2, text, WHITE);
-    text_at(0, 25, lobby_meeting() ? "ENTER/A BACK TO THE LOBBY" : back ? "ENTER/A BACK TO THE GAME" : "ENTER/A OK", GREY);
+    look_hint(dst, dst_w, dst_h, LEFT, line_top(25),
+              lobby_meeting() ? "ENTER/A BACK TO THE LOBBY" : back ? "ENTER/A BACK TO THE GAME" : "ENTER/A OK", SCALE);
 }
 
 int netmenu_said_event(const SDL_Event* e) {

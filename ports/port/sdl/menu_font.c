@@ -5,6 +5,7 @@
 #include "menu_font.h"
 
 #include <stddef.h>
+#include <string.h>
 
 /* 5 by 7: rows from the top, bit 4 the left column */
 static const struct {
@@ -75,10 +76,90 @@ static void draw_char(uint32_t* dst, int dst_w, int dst_h, int x, int y, char c,
     }
 }
 
-/* each glyph 6 by 10 pixels, times scale */
+#include "menu_font_ja.inc"
+
+const char* menu_next(const char* s) {
+    s++;
+    while ((*s & 0xC0) == 0x80) {
+        s++;
+    }
+    return s;
+}
+
+enum { WIDE_W = 10, WIDE_H = 11 };
+
+static void draw_wide(uint32_t* dst, int dst_w, int dst_h, int x, int y, unsigned code, uint32_t color, int scale) {
+    int lo = 0, hi = (int)(sizeof wide / sizeof wide[0]) - 1, sx, sy;
+    while (lo < hi) {
+        int mid = (lo + hi) / 2;
+        if (wide[mid].code < code) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    if (wide[lo].code != code) {
+        return;
+    }
+    y -= 2 * scale;     /* on the plain letters' line */
+    for (sy = 0; sy < WIDE_H * scale; sy++) {
+        for (sx = 0; sx < WIDE_W * scale; sx++) {
+            int px = x + sx, py = y + sy;
+            if ((wide[lo].row[sy / scale] >> (WIDE_W - 1 - sx / scale) & 1) != 0 && px >= 0 && px < dst_w &&
+                py >= 0 && py < dst_h) {
+                dst[py * dst_w + px] = color;
+            }
+        }
+    }
+}
+
+static int letter_width(const char* s, int scale) {
+    return (unsigned char)*s < 0x80 ? 6 * scale : WIDE_W * scale;
+}
+
+int menu_width(const char* s, int scale) {
+    int x = 0;
+    for (; *s != 0; s = menu_next(s)) {
+        x += letter_width(s, scale);
+    }
+    return x;
+}
+
+int menu_clip(const char* s, int most, int scale) {
+    const char* from = s;
+    for (; *s != 0 && (most -= letter_width(s, scale)) >= 0; s = menu_next(s)) {
+    }
+    return (int)(s - from);
+}
+
+/* a line can end at a space or between wide letters, but none starts with a comma, a full stop or a closing bracket */
+int menu_fit(const char* s, int most, int scale) {
+    static const char* const never[] = { "、", "。", "）", "」", "ー", "っ", "ゃ", "ゅ", "ょ", "ッ", "ャ", "ュ", "ョ" };
+    int n = menu_clip(s, most, scale), at, last = 0, i, cut;
+    if (s[n] == 0) {
+        return n;
+    }
+    for (at = 0; at <= n; at = (int)(menu_next(s + at) - s)) {
+        cut = s[at] == ' ' || (at > 0 && ((s[at] & 0x80) != 0 || (s[at - 1] & 0x80) != 0));
+        for (i = 0; cut && i < (int)(sizeof never / sizeof never[0]); i++) {
+            cut = strncmp(s + at, never[i], strlen(never[i])) != 0;
+        }
+        last = cut ? at : last;
+    }
+    return last > 0 ? last : n;
+}
+
+/* each glyph 6 by 10 pixels, times scale; a wide one its own size */
 void menu_text(uint32_t* buf, int w, int h, int x, int y, const char* s, uint32_t color, int scale) {
-    for (; *s != 0; s++, x += 6 * scale) {
-        draw_char(buf, w, h, x, y, *s, color, scale);
+    for (; *s != 0; x += letter_width(s, scale), s = menu_next(s)) {
+        const unsigned char* u = (const unsigned char*)s;
+        if (u[0] < 0x80) {
+            draw_char(buf, w, h, x, y, *s, color, scale);
+        } else if ((u[0] & 0xE0) == 0xC0 && (u[1] & 0xC0) == 0x80) {
+            draw_wide(buf, w, h, x, y, (u[0] & 31u) << 6 | (u[1] & 63u), color, scale);
+        } else if ((u[0] & 0xF0) == 0xE0 && (u[1] & 0xC0) == 0x80 && (u[2] & 0xC0) == 0x80) {
+            draw_wide(buf, w, h, x, y, (u[0] & 15u) << 12 | (u[1] & 63u) << 6 | (u[2] & 63u), color, scale);
+        }
     }
 }
 

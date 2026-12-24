@@ -14,6 +14,7 @@
 #include "net_stats.h"
 #include "rd.h"
 #include "../sdl/menu_font.h"
+#include "../sdl/menu_words.h"
 #include "../sdl/menu_look.h"
 
 enum { REPEAT_FROM_MS = 350, REPEAT_MS = 90, STATS_FRAMES = 30, PAGE_FRAMES = 10 };
@@ -59,6 +60,8 @@ int mister_lobby_frame(const uint32_t* under, int* coins) {
     *coins |= in.coin;      /* a coin put in here still counts */
     if (p != 0 && moves) {
         lobby_view_move(p);
+    } else if ((p & JVS_B3) != 0) {
+        words_turn();
     } else if (p != 0) {
         stay = lobby_view_act((p & JVS_UP) != 0, (p & JVS_DOWN) != 0, (p & JVS_LEFT) != 0, (p & JVS_RIGHT) != 0,
                               (p & (JVS_B1 | JVS_START)) != 0, (p & JVS_B2) != 0);
@@ -74,7 +77,7 @@ int mister_lobby_frame(const uint32_t* under, int* coins) {
 }
 
 static void line(int y, const char* s, uint32_t color, int scale) {
-    menu_text(page, RD_WIDTH, RD_HEIGHT, (RD_WIDTH - (int)strlen(s) * 6 * scale) / 2, y, s, color, scale);
+    menu_text(page, RD_WIDTH, RD_HEIGHT, (RD_WIDTH - menu_width(s, scale)) / 2, y, s, color, scale);
 }
 
 /* drawn only when it changes: a picture shown waits for the display, which the ping would count */
@@ -105,12 +108,12 @@ int mister_lobby_connecting(int fresh, int late) {
         was = now;
         memset(page, 0, sizeof page);
         look_back(page, RD_WIDTH, RD_HEIGHT);
-        line(170, "CONNECTING TO", LOOK_VALUE, 2);
+        line(170, tr("CONNECTING TO"), LOOK_VALUE, 2);
         line(206, lobby_meet_name(), LOOK_PICK, 4);
         if (now & 2) {
-            line(270, "BOTH NEED THE SAME RELEASE", LOOK_WARN, 2);
+            line(270, tr("BOTH NEED THE SAME RELEASE"), LOOK_WARN, 2);
         } else if (now & 1) {
-            line(270, "STILL TRYING. SOME ROUTERS BLOCK THIS", LOOK_WORD, 2);
+            line(270, tr("STILL TRYING. SOME ROUTERS BLOCK THIS"), LOOK_WORD, 2);
         }
         look_hint(page, RD_WIDTH, RD_HEIGHT, 32, RD_HEIGHT - 28, "BUTTON-2 CANCEL", 2);
         mister_gl_show(page);

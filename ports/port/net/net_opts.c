@@ -9,6 +9,7 @@
 
 #include "naomi_host.h"
 #include "net_opts.h"
+#include "../sdl/menu_words.h"
 
 static const char* const delays[] = { "auto", "auto_delay", "auto_rollback", "0", "1", "2", "3", "4", "5", "6" };
 enum { DELAYS = sizeof delays / sizeof delays[0] };
@@ -18,7 +19,7 @@ int net_opt_delay_only(void) {
 }
 
 const char* net_opt_mode(void) {
-    return net_opt_delay_only() ? "NO ROLLBACK" : "ROLLBACK";
+    return net_opt_delay_only() ? "DELAY" : "ROLLBACK";
 }
 
 void net_opt_mode_turn(void) {
@@ -50,12 +51,12 @@ void net_opt_delay_turn(int way) {
 }
 
 const char* net_opt_delay_help(void) {
-    static char text[48];
+    static char text[96];
     int d = delay_now();
     if (net_opt_delay_only()) {
         return "BOTH PLAYERS GET THE LONGER DELAY";
     }
-    snprintf(text, sizeof text, "ALWAYS %s FRAMES (ABOUT %d MS)", delays[d], d > 2 ? atoi(delays[d]) * 17 : 0);
+    snprintf(text, sizeof text, tr("ALWAYS %s FRAMES (ABOUT %d MS)"), delays[d], d > 2 ? atoi(delays[d]) * 17 : 0);
     return d == 0   ? "SET FROM THE PING BEFORE EACH ROUND"
            : d == 1 ? "MORE DELAY, FEWER CORRECTIONS"
            : d == 2 ? "LESS DELAY, MORE CORRECTIONS"

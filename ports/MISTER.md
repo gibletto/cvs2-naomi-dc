@@ -199,7 +199,7 @@ the Netplay page:
 - **Join with a code:** enter the host's code, one character at a time.
 - **Mode** and **Input delay:** leave them on Rollback and Auto, which suit a LAN and the internet alike. Auto (prefer
   delay) gives a long-distance match fewer corrections for a little more delay, and Auto (prefer rollback) does the
-  opposite. Your delay only changes your own screen. No rollback is for a wired LAN tournament. The page explains
+  opposite. Your delay only changes your own screen. Delay mode is for a wired LAN tournament. The page explains
   each choice. Settings kept by an earlier release go back to these defaults once.
 
 Both players start a fresh game with the host's game and settings, and no saves are read or written. Your own game

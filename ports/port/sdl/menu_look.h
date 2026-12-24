@@ -41,4 +41,9 @@ void look_meter(uint32_t* f, int w, int h, int x, int y, int cells, int pct);
    at two or more spaces */
 void look_hint(uint32_t* f, int w, int h, int x, int y, const char* s, int scale);
 
+/* the way to the other language, always in that language's own words, its right end at x; its left end. at: whether
+   x, y is on the one last drawn */
+int look_language(uint32_t* f, int w, int h, int x, int y);
+int look_language_at(int x, int y);
+
 #endif

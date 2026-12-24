@@ -31,6 +31,7 @@
 #include "front_art.h"
 #include "menu_font.h"
 #include "menu_look.h"
+#include "menu_words.h"
 #include "update_check.h"
 #include "hunt.h"
 #include "naomi_state.h"
@@ -2175,6 +2176,19 @@ static void SDLCALL sdl_said(void* data, int category, SDL_LogPriority priority,
     host_log("SDL: %s", text);
 }
 
+/* the computer's first language is Japanese */
+static int system_japanese(void) {
+#ifdef CVS2_SDL3
+    SDL_Locale** l = SDL_GetPreferredLocales(NULL);
+    int ja = l != NULL && l[0] != NULL && strcmp(l[0]->language, "ja") == 0;
+#else
+    SDL_Locale* l = SDL_GetPreferredLocales();
+    int ja = l != NULL && l[0].language != NULL && strcmp(l[0].language, "ja") == 0;
+#endif
+    SDL_free(l);
+    return ja;
+}
+
 int main(int argc, char** argv) {
     int quit = 0;
 #ifdef CVS2_NETPLAY
@@ -2231,6 +2245,7 @@ int main(int argc, char** argv) {
         sdl_stop(text);
         return 1;
     }
+    words_system(system_japanese());
 #ifdef _WIN32
     if (config_get("console") != NULL && strcmp(config_get("console"), "yes") == 0) {
         console_open();     /* closed with the game: a stop still shows its box */

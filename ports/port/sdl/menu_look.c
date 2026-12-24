@@ -3,10 +3,12 @@
  * bar of pills, a meter, and key hints with the keys picked out
  */
 
+#include <stdio.h>
 #include <string.h>
 
 #include "menu_font.h"
 #include "menu_look.h"
+#include "menu_words.h"
 
 static void dot(uint32_t* f, int w, int h, int x, int y, uint32_t c) {
     if (x >= 0 && y >= 0 && x < w && y < h) {
@@ -45,9 +47,10 @@ void look_fill(uint32_t* f, int w, int h, int x0, int y0, int x1, int y1, uint32
 /* lines two pixels wide, the corners cut round */
 void look_box(uint32_t* f, int w, int h, int x0, int y0, int x1, int y1, uint32_t color, const char* title) {
     int x, y, t0 = 0, t1 = 0;
+    title = title != NULL ? tr(title) : NULL;
     if (title != NULL && title[0] != 0) {
         t0 = x0 + 10;
-        t1 = t0 + 8 + (int)strlen(title) * 12;
+        t1 = t0 + 8 + menu_width(title, 2);
     }
     for (x = x0 + 3; x <= x1 - 3; x++) {
         if (x < t0 || x >= t1) {
@@ -71,13 +74,13 @@ void look_box(uint32_t* f, int w, int h, int x0, int y0, int x1, int y1, uint32_
 }
 
 int look_tab(uint32_t* f, int w, int h, int x, int y, const char* name, uint32_t accent, int on) {
-    int end = x + (int)strlen(name) * 12 - 2;
+    int end = x + menu_width(tr(name), 2) - 2;
     if (on) {
         look_fill(f, w, h, x - 6, y - 2, end + 6, y + 15, accent, 255);
         dot(f, w, h, x - 6, y - 2, 0xFF000000u), dot(f, w, h, end + 6, y - 2, 0xFF000000u);
         dot(f, w, h, x - 6, y + 15, 0xFF000000u), dot(f, w, h, end + 6, y + 15, 0xFF000000u);
     }
-    menu_text(f, w, h, x, y, name, on ? LOOK_TINT : LOOK_TAB_OFF, 2);
+    menu_text(f, w, h, x, y, tr(name), on ? LOOK_TINT : LOOK_TAB_OFF, 2);
     return end + 6;
 }
 
@@ -92,19 +95,43 @@ void look_meter(uint32_t* f, int w, int h, int x, int y, int cells, int pct) {
 }
 
 void look_hint(uint32_t* f, int w, int h, int x, int y, const char* s, int scale) {
-    int key = 1, begun = 0;     /* in a part's first word; that word begun */
-    char c[2] = { 0, 0 };
-    for (; *s != 0; s++, x += 6 * scale) {
-        if (*s == ' ') {
-            if (s[1] == ' ') {
-                key = 1, begun = 0;     /* two spaces: a new part */
-            } else if (begun) {
-                key = 0;                /* the key's word ends */
-            }
-            continue;
+    s = tr(s);
+    while (*s != 0) {
+        char part[64];
+        const char *end = strstr(s, "  "), *t;
+        size_t n = end != NULL ? (size_t)(end - s) : strlen(s), k;
+        snprintf(part, sizeof part, "%.*s", (int)n, s);
+        k = strcspn(part, " ");         /* the key, then what it does */
+        t = part + k + (part[k] != 0);
+        part[k] = 0;
+        menu_text(f, w, h, x, y, tr(part), LOOK_PICK, scale);
+        x += menu_width(tr(part), scale) + 6 * scale;
+        menu_text(f, w, h, x, y, tr(t), LOOK_WORD, scale);
+        x += menu_width(tr(t), scale);
+        for (s += n; *s == ' '; s++) {
+            x += 6 * scale;
         }
-        begun = 1;
-        c[0] = *s;
-        menu_text(f, w, h, x, y, c, key ? LOOK_PICK : LOOK_WORD, scale);
     }
+}
+
+#ifdef CVS2_MISTER
+#define LANGUAGE_KEY "BUTTON-3"
+#else
+#define LANGUAGE_KEY "F5/Y"
+#endif
+
+static int language_x0, language_x1 = -1, language_y;
+
+int look_language(uint32_t* f, int w, int h, int x, int y) {
+    const char* other = words_japanese() ? "ENGLISH" : "日本語";
+    int x0 = x - menu_width(other, 2) - 12 - menu_width(tr(LANGUAGE_KEY), 2);
+    look_fill(f, w, h, x0 - 6, y - 4, x + 4, y + 17, LOOK_TAB_OFF & 0xFFFFFFu, 90);
+    menu_text(f, w, h, x0, y, tr(LANGUAGE_KEY), LOOK_PICK, 2);
+    menu_text(f, w, h, x - menu_width(other, 2), y, other, LOOK_VALUE, 2);
+    language_x0 = x0 - 6, language_x1 = x + 4, language_y = y;
+    return x0 - 6;
+}
+
+int look_language_at(int x, int y) {
+    return x >= language_x0 && x <= language_x1 && y >= language_y - 4 && y <= language_y + 17;
 }

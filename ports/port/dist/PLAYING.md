@@ -54,12 +54,15 @@ game's own window, so it works with a controller in Steam's Game Mode.
     SKIP, or Start until it says FINISH, and let go (a quick press sets them like any other button). Delete puts a
     control back to its default.
     DEFAULT CONTROLS puts back all of one player's.
-  - SETTINGS: the sound, free play, UNLOCK ALL, REGION, the test menu, REMIND ME and a restart. A setting marked `*` takes
-    effect from the next start. Change one and it shows (NEW), and RESTART THE GAME becomes RESTART TO TAKE THE
+  - SETTINGS: the menus' language, free play, UNLOCK ALL, REGION, the test menu, REMIND ME and a restart.
+    A setting marked `*` takes effect from the next start. Change one and it shows (NEW), and RESTART THE GAME becomes RESTART TO TAKE THE
     CHANGES.
   - DISPLAY: the renderer, the picture, the scale and full screen, and the game's speed (RATE), VSYNC and VRR. These
     work right away.
+  - SOUND: the volume, where the sound goes, and LIMIT.
   - NETPLAY: host or join a game, and its mode and input delay (see [Netplay](#netplay)).
+- F5 in the menu, or Y on a pad: English or Japanese menus (日本語 / English). The button at the top right does the
+  same. The menus start in your computer's language. On the MiSTer it's button 3 in the lobby.
 - F2: the arcade's test button. It opens the arcade's own test menu (its settings, book-keeping and board tests),
   using player 1's controls. Pick EXIT to go back to the game.
 - F3: frame times. In a netplay match, it changes what shows at the top instead: nothing, names,
@@ -262,10 +265,11 @@ match they can, so only play those with people you trust, or use a relay of your
   Turn **Challenges** off to show as busy. If you turn someone down, they have to wait before asking again: 5
   seconds, 5, 10, then 30 each time. You can also ignore them, for this session or forever, when they ask or by picking
   them in the list. Pick them again to stop ignoring them. When someone wants to
-  play, you choose **Play** or **Not now**. The ping by each game is a
-  guess from where you both are; the real one shows in the match. After a match you're both back in the lobby. **Connection** is how your
+  play, you choose **Play** or **Not now**. The pings by each game are
+  guesses from where you both are: through the relay, then direct in brackets. The real one shows in the match. After a match you're both back in the lobby. **Connection** is how your
   matches connect: **Relay** hides your IP address. **Direct** can have a lower ping, but you can see each other's IP
-  address. It's only used when you've both chosen it. If the relay is ever off, the game asks you both if you'd like to play
+  address. It's only used when you've both chosen it. When direct would be much better, you can also pick **Join direct**
+  for that match alone, and the other player picks **Play direct** or **Play by relay**. If the relay is ever off, the game asks you both if you'd like to play
   directly instead, and only goes ahead if you both say yes.
 - **Private lobby:** in the lobby, pick **Private lobby** to make one, and give your friends its code. They pick
   **Private lobby** too and put the code in. Only the players in it see each other, and you stay in it between matches
@@ -310,10 +314,11 @@ and then both routers let each other through.
   router and want people to join by IP. On a LAN or a VPN (Radmin, Hamachi) you don't need it.
 - `net_relay = ADDRESS`: host through a relay (someone's server running `cvs2-relay`). Your code becomes the
   relay's, so the other player never sees your address. A relay also gets past routers that block a direct game.
-- `net_mode = delay`: no rollback (see below).
+- `net_mode = delay`: Delay, with no rollback (see below).
 - `net_delay`: `auto` (the default), `auto_delay` (prefer delay), `auto_rollback` (prefer rollback), or a fixed 0 to
   10 frames (see below).
 - `net_challenges = off`: in the lobby, nobody can challenge you unless you host.
+- `menu_language`: the menus' language, `en`, `ja` or `auto` (the computer's, the default).
 - `net_stats`: what shows at the top of a match: `off`, `names`, `ping` (names and ping) or `all` (the default).
 - `net_delay_most`: the most delay plain `auto` picks. 2 by default, or 3 on a screen of 120 Hz or more, which shows
   each frame sooner, so the extra frame feels about the same.
@@ -347,7 +352,7 @@ arrives, and corrects the picture if the guess was wrong.
 Your delay only changes your own screen. The other player's game is the same whatever you pick, so each of you can
 choose your own.
 
-**No rollback** makes each frame wait for the other player's input. Nothing is ever corrected, but a late packet
+**Delay** makes each frame wait for the other player's input. Nothing is ever corrected, but a late packet
 pauses the game. It's for a wired LAN tournament, with Input delay on 1. If either side picks it, both play it, with
 the longer of the two delays. A 3DS always plays this way.
 

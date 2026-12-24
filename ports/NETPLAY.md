@@ -80,16 +80,27 @@ after two hours with no matches and nobody new.
 
 | | Relay (the normal setting) | Direct |
 |---|---|---|
-| How it goes | through our server | straight from you to them |
+| How it goes | through a relay server near you | straight from you to them |
 | Your IP address | hidden from the other player | they can see it, and you can see theirs |
 | Ping | a bit higher | as low as it gets |
 | Routers | works when a router would block you | a router can get in the way |
 
-If you live far apart, you may hardly notice the relay. If you live close together, you'll notice it more: two games
-in the same house had about 36 ms through the relay, and almost nothing without it. Rollback hides most of that.
+The relay is [Cloudflare's](https://developers.cloudflare.com/realtime/turn/), with servers all over the world, so it
+usually adds only a few ms: two games in the same house had about 8 to 16 ms through it. What the games send each other is
+encrypted, so the relay can't read it. If one of you can't reach it, you play through our own relay instead, which can be further
+away.
 
 Direct is only used when you've **both** picked it, so only pick it with people you trust. If one of you is on Relay,
 you both get the relay. If the relay is ever down, the game asks you both before connecting directly.
+
+The lobby shows both pings, like `235(20)`: the relay first, then direct in brackets. They're guesses from where you both
+are. When direct would be much better, you can pick **Join direct** for just that match:
+
+1. You pick **Join direct** (or **Challenge direct**).
+2. The other player is told, and picks **Play direct**, **Play by relay** or **Not now**.
+3. You only connect directly if you both picked direct. If not, you play by relay.
+
+Your **Connection** setting stays as it was.
 
 ### During a match
 
@@ -179,7 +190,8 @@ On a LAN, `--join lan` finds the host by itself, so you don't need a code. A hos
 - `port/net/net_relay.c`: talking to a relay. `port/relay/cvs2_relay.c` is the relay itself, and `net_relay.h`
   describes how they talk.
 - `port/net/lobby.c`: the online lobby: signing in, who's there, challenges and private lobbies. `lobby_link.c` is its
-  connection to the server, `lobby_relay.c` its relay, and `port/sdl/lobby_view.c` draws its screens.
+  connection to the server, and `port/sdl/lobby_view.c` draws its screens. `lobby_turn.c` takes a match through a TURN
+  service (`net_turn.c` is the client), and `lobby_relay.c` through the lobby's own relay.
 - `port/net/net_report.c`: a lobby match's finished games as whole numbers, read once a frame can't be rolled back any more,
   so both sides get the same. `lobby_report.c` sends them.
 - `port/ext/monocypher`: [Monocypher](https://monocypher.org), for the keys (X25519) and encryption

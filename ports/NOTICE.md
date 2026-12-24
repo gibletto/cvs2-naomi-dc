@@ -22,6 +22,14 @@ Where the DIMM board's DES key lies in the PIC is as MAME's `naomigd.cpp` reads 
 Compiled from `rd_gpu.hlsl`, `rd_gpu_resolve.hlsl` and `rd_gpu_count.hlsl` by Microsoft's fxc and dxc
 (`port/tools/gpu_shaders.sh`); nothing else.
 
+## port/sdl/menu_font_ja.inc
+
+The menus' Japanese letters are from M+ BITMAP FONTS 2.2.4, Copyright 2002-2005 COZ (Debian's
+[xfonts-mplus](https://deb.debian.org/debian/pool/main/x/xfonts-mplus/), `mplus_j10r.bdf`). Its licence: "Unlimited
+permission is granted to use, copy, and distribute it, with or without modification, either commercially and
+noncommercially. THESE FONTS ARE PROVIDED "AS IS" WITHOUT WARRANTY." `tools/menu_font_ja.py` takes the letters the menus
+use.
+
 ## Libraries
 
 The PC build links [SDL](https://libsdl.org), and the Windows and Linux releases carry it (`SDL3.dll`,

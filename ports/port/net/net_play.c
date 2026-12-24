@@ -71,6 +71,7 @@
 #include "net_code.h"
 #include "net_relay.h"
 #include "lobby_relay.h"
+#include "lobby_turn.h"
 #include "game_id.h"
 
 #define INPUT_SIZE 4
@@ -289,8 +290,9 @@ static KEYS keys;                   /* the session's */
 static uint64_t seq_out, seq_top, seq_seen;     /* the numbers sent, and the newest and the 64 before it got */
 static int seq_any;
 static int relayed;                 /* the host's game through a relay (net_relay) */
-static char lane_at[64], lane_ticket[LANE_TICKET + 1];     /* the lobby's relay for the next session, or "" */
+static char lane_at[64], lane_ticket[TWAY_LOGIN];     /* the lobby's relay for the next session, or "" */
 static int laned;                   /* both sides through it */
+static int turned;                  /* it's a TURN service: laned is set too */
 static int lane_said;
 static int open_door;               /* net_open = on: a hello from the internet needs no key */
 static double session_at, shown_at; /* for the watchdog */
@@ -1356,7 +1358,11 @@ int net_start(const NET_FRONT* f) {
     e = getenv("CVS2_NET_RELAY") != NULL ? getenv("CVS2_NET_RELAY") : config_get("net_relay");
     if (lane_at[0] != 0) {
         char at[32];
-        GekkoNetAdapter* w = net_udp_resolve(lane_at, at, sizeof at) ? lane_wrap(sock, at, lane_ticket) : NULL;
+        GekkoNetAdapter* w = NULL;
+        turned = strchr(lane_ticket, ' ') != NULL;
+        if (net_udp_resolve(lane_at, at, sizeof at)) {
+            w = turned ? tway_wrap(sock, at, lane_ticket) : lane_wrap(sock, at, lane_ticket);
+        }
         lane_at[0] = 0;
         memset(lane_ticket, 0, sizeof lane_ticket);
         if (w == NULL) {
@@ -1392,7 +1398,11 @@ int net_start(const NET_FRONT* f) {
             return 0;
         }
     } else if (role == JOIN && code_read(peer, &code_ip, &code_port, &join_key)) {
-        if (laned) {
+        if (turned) {
+            tway_peer(code_ip, code_port);
+            tway_place(&code_ip, &code_port);
+            near_port = 0;
+        } else if (laned) {
             lane_place(&code_ip, &code_port);   /* the way in nearest this side */
             near_port = 0;
         } else {
@@ -1474,20 +1484,24 @@ int net_start(const NET_FRONT* f) {
             }
         }
         if (laned) {
-            int r = lane_tick(t);
+            int r = turned ? tway_tick(t) : lane_tick(t);
             if (r < 0) {
                 tell_front("Netplay: the relay didn't answer.");
                 return 0;
             }
-            if (r > 0 && role == HOST && code_text[0] == 0) {
+            if (r > 0 && (role == HOST || turned) && code_text[0] == 0) {
                 uint32_t ip;
                 uint16_t p;
-                lane_place(&ip, &p);
+                if (turned) {
+                    tway_own(&ip, &p);      /* the host needs the joining side's too */
+                } else {
+                    lane_place(&ip, &p);
+                }
                 code_make(ip, p, room_key, code_text);
             }
             if (r > 0 && !lane_said) {
                 lane_said = 1;
-                host_log("netplay: through the lobby's relay");
+                host_log(turned ? "netplay: through a TURN service" : "netplay: through the lobby's relay");
             }
         }
         if (punch_to[0] != 0 && peer[0] == 0 && t - punched > 250) {
@@ -2038,7 +2052,13 @@ static int frame_turn(HOST_INPUT* in, int test_run) {
         if (relayed) {
             relay_tick(t);
         }
-        if (laned) {
+        if (turned) {
+            static int moves;
+            tway_tick(t);
+            if (tway_moves() != moves && (moves = tway_moves()) != 0) {
+                host_log("netplay: moved to a newer connection to the TURN service (%d)", moves);
+            }
+        } else if (laned) {
             lane_tick(t);
         }
     }
@@ -2302,7 +2322,8 @@ int net_relayed(void) {
 }
 
 int net_lane(const char* relay, const char* ticket) {
-    if (strlen(relay) >= sizeof lane_at || strlen(ticket) != LANE_TICKET) {
+    if (strlen(relay) >= sizeof lane_at || strlen(ticket) >= sizeof lane_ticket ||
+        (strlen(ticket) != LANE_TICKET && strchr(ticket, ' ') == NULL)) {
         return 0;
     }
     snprintf(lane_at, sizeof lane_at, "%s", relay);
@@ -2314,6 +2335,10 @@ int net_lane(const char* relay, const char* ticket) {
 int net_open_way(const char* code) {
     uint32_t ip;
     uint16_t p;
+    if (role == HOST && turned && code_read(code, &ip, &p, NULL)) {
+        tway_peer(ip, p);
+        return 1;
+    }
     if (role != HOST || net_relayed() || !code_read(code, &ip, &p, NULL)) {
         return 0;     /* through a relay this side's address stays its own */
     }
@@ -2472,7 +2497,9 @@ void net_report(void) {
     if (relayed) {
         relay_close();
     }
-    if (laned) {
+    if (turned) {
+        tway_close();
+    } else if (laned) {
         lane_close();
     }
     gekko_destroy(&gs);
@@ -2491,7 +2518,9 @@ void net_close(void) {
     if (relayed) {
         relay_close();
     }
-    if (laned) {
+    if (turned) {
+        tway_close();
+    } else if (laned) {
         lane_close();
     }
     for (i = 0; i < nlate; i++) {
@@ -2519,7 +2548,7 @@ void net_close(void) {
     lane_at[0] = 0;
     crypto_wipe(lane_ticket, sizeof lane_ticket);
     peer[0] = stun_to[0] = code_text[0] = punch_to[0] = refused[0] = refused_maybe[0] = over_text[0] = 0;
-    finding = relayed = laned = lane_said = limited = lockstep = 0;
+    finding = relayed = laned = turned = lane_said = limited = lockstep = 0;
     other_version = 0;
     near_port = 0, lan_port = LAN_PORT;
     back_now = back_most = 0, their_delay = their_back = -1, stats_last = 0;
