@@ -750,6 +750,14 @@ int lobby_meet_way(const char** relay, const char** ticket) {
     return meet_over && way == 0 ? -1 : way;
 }
 
+int lobby_meet_direct(void) {
+    return way == 1 && way_ask == 0;
+}
+
+int lobby_meet_slow(double ms) {
+    return ms > (way == 1 ? 6000 : 20000);      /* directly it takes a second or two */
+}
+
 int lobby_meet_asks(void) {
     return way == 0 && !meet_over ? way_ask : 0;
 }

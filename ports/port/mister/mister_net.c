@@ -41,7 +41,7 @@ static int match_waiting(void) {
     if (meet(theirs, &port) < 0 && lobby_meet_host()) {
         return 0;
     }
-    return mister_lobby_connecting(0, now() - match_from > 20000) && !mister_input_quit() && !mister_stopping();
+    return mister_lobby_connecting(0, lobby_meet_slow(now() - match_from)) && !mister_input_quit() && !mister_stopping();
 }
 
 /* while connecting: Start and Coin held, or the wrapper's stop, gives up */
@@ -106,7 +106,7 @@ static int find_host(void) {
     char theirs[24], to[32], *args[4] = { "", "--join", to, NULL };
     int port = 0, got, n = 3;
     while ((got = meet(theirs, &port)) == 0) {
-        if (!mister_lobby_connecting(0, now() - match_from > 20000) || mister_input_quit() || mister_stopping()) {
+        if (!mister_lobby_connecting(0, lobby_meet_slow(now() - match_from)) || mister_input_quit() || mister_stopping()) {
             return 0;
         }
         wait_ms(5);

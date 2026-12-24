@@ -564,10 +564,15 @@ void netmenu_lobby_draw(uint32_t* frame, int w, int h) {
                   YELLOW, SCALE);
         text_at(0, 4, "CONNECTING...", WHITE);
         if (net_waited()) {
-            text_at(0, 7, "STILL TRYING. SOME ROUTERS BLOCK THIS.", GREY);
+            if (lobby_meet_direct()) {
+                text_at(0, 7, "STILL TRYING. SOME ROUTERS BLOCK DIRECT PLAY.", GREY);
+                text_at(0, 9, "THE RELAY CAN HELP: CANCEL, THEN PLAY BY RELAY.", YELLOW);
+            } else {
+                text_at(0, 7, "STILL TRYING. SOME ROUTERS BLOCK THIS.", GREY);
+            }
         }
         if (net_other_version()) {
-            text_at(0, 10, "BOTH NEED THE SAME RELEASE.", YELLOW);
+            text_at(0, 11, "BOTH NEED THE SAME RELEASE.", YELLOW);
         }
         look_hint(dst, dst_w, dst_h, LEFT, line_top(25), "ESC/B CANCEL", SCALE);
         return;

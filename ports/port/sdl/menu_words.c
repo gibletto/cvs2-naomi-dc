@@ -112,6 +112,8 @@ static const char* const ja[][2] = {
     /* connecting */
     { "CONNECTING...", "接続しています…" },
     { "STILL TRYING. SOME ROUTERS BLOCK THIS.", "接続中です。ルーターによっては繋がりません。" },
+    { "STILL TRYING. SOME ROUTERS BLOCK DIRECT PLAY.", "接続中です。ルーターによっては直接接続できません。" },
+    { "THE RELAY CAN HELP: CANCEL, THEN PLAY BY RELAY.", "うまくいかない時は、中継で対戦してください。" },
     { "CONNECTING TO", "接続しています" }, { "BOTH NEED THE SAME RELEASE", "2人とも同じバージョンが必要です" },
     { "STILL TRYING. SOME ROUTERS BLOCK THIS", "接続中です。ルーターによっては繋がりません" },
     { "BOTH NEED THE SAME RELEASE.", "2人とも同じバージョンが必要です。" }, { "YOUR CODE", "あなたのコード" },

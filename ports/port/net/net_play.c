@@ -153,6 +153,7 @@ static unsigned short near_port;   /* a code joined as CODE/PORT: the host's own
 /* the room code: this side's public address, as a STUN server sees the game's socket; and the other side's code
    that a host may be given (net_peer), to open its own router's way first */
 static char stun_to[32], code_text[CODE_SIZE], punch_to[32];
+static char peer_too[32];   /* the host at another port of its code's address (got_punch), or "" */
 static unsigned char stun_id[12];
 static int stun_tries;
 static double stun_last;
@@ -951,6 +952,20 @@ static void got_ready(const char* from, const unsigned char* p, int n) {
     send_to(peer, g, GO_SIZE);
 }
 
+/* the joining side: a punch from the host's address but not its code's port. Some routers give each address they send to
+   a port of its own, and then the code's port, which the STUN server saw, leads nowhere. Nothing is sent for it: every
+   other hello goes there instead, and only a welcome made with the code's key makes it the host's place */
+static void got_punch(const char* from, int n) {
+    if (n != 5 || welcomed || relayed || laned || text_ip(from) == 0 || text_ip(from) != text_ip(peer) ||
+        strlen(from) >= sizeof peer_too) {
+        return;
+    }
+    if (peer_too[0] == 0) {
+        host_log("netplay: the other side's router uses another port for this side: trying that one too");
+    }
+    snprintf(peer_too, sizeof peer_too, "%s", from);
+}
+
 /* a handshake packet, on either side; GekkoNet's are passed on */
 static void handle(const GekkoNetResult* r) {
     const unsigned char* p = r->data;
@@ -1013,8 +1028,11 @@ static void handle(const GekkoNetResult* r) {
         return;
     }
     if (strcmp(peer, from) != 0) {
-        if (near_port != 0 && !welcomed && p[4] == M_WELCOME && n == WELCOME_SIZE && nearby(from)) {
-            /* the host is on this network, and has the code's key: its address here instead */
+        if (p[4] == M_PUNCH) {
+            got_punch(from, n);
+        } else if (!welcomed && p[4] == M_WELCOME && n == WELCOME_SIZE &&
+                   ((near_port != 0 && nearby(from)) || strcmp(from, peer_too) == 0)) {
+            /* the host is on this network, or at its router's other port, and has the code's key: that address instead */
             char far[sizeof peer];
             snprintf(far, sizeof far, "%s", peer);
             snprintf(peer, sizeof peer, "%s", from);
@@ -1281,6 +1299,7 @@ int net_start(const NET_FRONT* f) {
     uint32_t code_ip;
     uint16_t code_port;
     const char* e;
+    int too = 0;
     front = f;
     start = now_ms();
     if (role == OFF && !cfg_off && config_get("net_host") != NULL) {
@@ -1584,7 +1603,7 @@ int net_start(const NET_FRONT* f) {
                 put_image(p + 84);
                 mac_put(p, READY_MAC, keys.mac_jh);
             }
-            send_to(peer, p, ready ? READY_SIZE : HELLO_SIZE);
+            send_to(!ready && peer_too[0] != 0 && (too ^= 1) ? peer_too : peer, p, ready ? READY_SIZE : HELLO_SIZE);
             if (!ready && near_port != 0) {
                 net_udp_broadcast_all(p, HELLO_SIZE, near_port);
             }
@@ -2661,7 +2680,7 @@ void net_close(void) {
     port = own_port = 0;
     lane_at[0] = 0;
     crypto_wipe(lane_ticket, sizeof lane_ticket);
-    peer[0] = stun_to[0] = code_text[0] = punch_to[0] = refused[0] = refused_maybe[0] = over_text[0] = 0;
+    peer[0] = peer_too[0] = stun_to[0] = code_text[0] = punch_to[0] = refused[0] = refused_maybe[0] = over_text[0] = 0;
     finding = relayed = laned = turned = lane_said = limited = lockstep = 0;
     other_version = 0;
     near_port = 0, lan_port = LAN_PORT;
