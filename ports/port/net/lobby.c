@@ -653,6 +653,8 @@ static char relay_at[48], relay_ticket[TWAY_LOGIN];
 static int by_turn;                             /* the relay is a TURN service, and the ticket a login for it */
 static LINK* login_sock;                        /* asking for the next one */
 static double login_at, login_asked;            /* when to, and when it last did */
+static int turn_tries, fell, moved;             /* TURN's tries that failed, 2 at most; this side's own failure is still
+                                                   to be told; the lobby starts both sides over, or gave another way */
 static int way_ask;                             /* no relay: 1 the player is asked, 2 they said yes or chose it before */
 static double meet_from, meet_retry;
 
@@ -674,9 +676,37 @@ void lobby_meet_end(void) {
     link_close(meet_sock);
     meet_sock = NULL;
     meet_id[0] = meet_name[0] = 0;
-    meet_host = met = told = meet_over = way = way_told = way_ask = by_turn = 0;
+    meet_host = met = told = meet_over = way = way_told = way_ask = by_turn = turn_tries = fell = moved = 0;
     memset(relay_ticket, 0, sizeof relay_ticket);
     meet_from = meet_retry = 0;
+}
+
+/* the way isn't known any more: another is coming, with new codes */
+static void way_again(double now_ms) {
+    link_close(login_sock);
+    login_sock = NULL;
+    way = way_told = way_ask = by_turn = met = told = 0;
+    memset(relay_ticket, 0, sizeof relay_ticket);
+    meet_from = now_ms;
+}
+
+int lobby_meet_fall(void) {
+    if (meet_id[0] == 0 || !by_turn || meet_over) {
+        return 0;
+    }
+    way_again(now);
+    link_close(meet_sock);      /* opened again with try=2, or then without turn=1, which tells the lobby */
+    meet_sock = NULL;
+    meet_retry = 0;
+    turn_tries++;
+    fell = 1;
+    return 1;
+}
+
+int lobby_meet_moved(void) {
+    int was = moved;
+    moved = 0;
+    return was;
 }
 
 void lobby_meet_leave(void) {
@@ -782,7 +812,8 @@ int lobby_meet_tick(double now_ms, const char* own, int port, char theirs[24], i
         meet_from = now_ms;
     }
     if (meet_sock == NULL && now_ms >= meet_retry) {
-        snprintf(line, sizeof line, "/api/match?game=" GAME "&id=%s%s", meet_id, tway_works() ? "&turn=1" : "");
+        snprintf(line, sizeof line, "/api/match?game=" GAME "&id=%s%s%s%s%s", meet_id, turn_tries < 2 && tway_works() ? "&turn=1" : "",
+                 fell && turn_tries == 1 && tway_works() ? "&try=2" : "", fell ? "&why=" : "", fell ? tway_code() : "");
         meet_sock = link_open(server(), line, token);
         told = way_told = 0;
         meet_retry = now_ms + 3000;
@@ -793,6 +824,13 @@ int lobby_meet_tick(double now_ms, const char* own, int port, char theirs[24], i
     }
     while (meet_sock != NULL && link_read(meet_sock, line)) {
         int n = split(line, w);
+        if (n >= 1 && by_turn && (strcmp(w[0], "RELAY") == 0 || strcmp(w[0], "TURN") == 0 || strcmp(w[0], "NOWAY") == 0 || strcmp(w[0], "NO") == 0)) {
+            way_again(now_ms);      /* it failed for the other side */
+            tway_other_port();
+            turn_tries++;
+            fell = 0;
+            moved = 1;
+        }
         if (n >= 2 && strcmp(w[0], "KEY") == 0 && way == 0) {
             net_report_begin();
             report_match(meet_id, w[1]);
@@ -804,6 +842,10 @@ int lobby_meet_tick(double now_ms, const char* own, int port, char theirs[24], i
                 way = 2;
                 link_wipe(line, sizeof line);
                 return 0;       /* the front starts the session before the rest is read */
+            }
+            if (strcmp(w[0], "TURN") == 0 && turn_tries > 1) {
+                link_wipe(line, sizeof line);
+                return meet_failed("The relay didn't answer. Try again.");
             }
             if (strcmp(w[0], "TURN") == 0 && n >= 4 && strlen(w[1]) < sizeof relay_at &&
                 strlen(w[2]) + strlen(w[3]) + 1 < sizeof relay_ticket) {

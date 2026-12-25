@@ -294,6 +294,7 @@ static int seq_any;
 static int relayed;                 /* the host's game through a relay (net_relay) */
 static char lane_at[64], lane_ticket[TWAY_LOGIN];     /* the lobby's relay for the next session, or "" */
 static int laned;                   /* both sides through it */
+static int way_lost;                /* net_start ended as the TURN service failed */
 static int turned;                  /* it's a TURN service: laned is set too */
 static int lane_said;
 static int open_door;               /* net_open = on: a hello from the internet needs no key */
@@ -1301,6 +1302,7 @@ int net_start(const NET_FRONT* f) {
     const char* e;
     int too = 0;
     front = f;
+    way_lost = 0;
     start = now_ms();
     if (role == OFF && !cfg_off && config_get("net_host") != NULL) {
         role = HOST;
@@ -1551,6 +1553,11 @@ int net_start(const NET_FRONT* f) {
         }
         if (laned) {
             int r = turned ? tway_tick(t) : lane_tick(t);
+            if (r < 0 && turned) {
+                host_log("netplay: the TURN service failed: %s", tway_why());
+                way_lost = 1;       /* the front tries another way, or says so */
+                return 0;
+            }
             if (r < 0) {
                 tell_front("Netplay: the relay didn't answer.");
                 return 0;
@@ -2413,6 +2420,10 @@ const char* net_peer(void) {
 
 int net_relayed(void) {
     return relayed || laned;
+}
+
+int net_way_lost(void) {
+    return way_lost;
 }
 
 int net_lane(const char* relay, const char* ticket) {

@@ -240,6 +240,7 @@ static const char* const ja[][2] = {
     { "Too many matches in a short time. Wait a few minutes.", "短時間の対戦が多すぎます。数分お待ちください。" },
     { "The other player left.", "相手が退出しました。" },
     { "The relay is off, and nobody answered in time", "中継は停止中で、時間内に返事がありませんでした" },
+    { "The relay didn't answer. Try again.", "中継サーバーから応答がありません。もう一度お試しください。" },
     { "The other player didn't connect.", "相手が接続しませんでした。" },
     { "That code ran out", "コードの有効期限が切れました" },
     { "Too many tries. Wait a few minutes", "試行回数が多すぎます。数分お待ちください" },

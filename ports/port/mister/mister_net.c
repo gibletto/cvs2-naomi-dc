@@ -26,19 +26,22 @@ static void wait_ms(int ms) {
 /* a lobby's match: this side's code told, and the host's way opened to the joiner's. 1 when their code came, -1 when
    they never will */
 static double match_from;
+static int starting;    /* in net_start */
+static int again;       /* the lobby gave another way to connect: from the start */
 
 static int meet(char theirs[24], int* port) {
     int got = lobby_meet_tick(now(), net_code(), net_port(), theirs, port);
     if (got > 0 && lobby_meet_host() && strcmp(theirs, "NONE") != 0) {
         net_open_way(theirs);
     }
+    again |= lobby_meet_moved();
     return got;
 }
 
 static int match_waiting(void) {
     char theirs[24];
     int port;
-    if (meet(theirs, &port) < 0 && lobby_meet_host()) {
+    if ((meet(theirs, &port) < 0 && lobby_meet_host()) || (again && starting)) {
         return 0;
     }
     return mister_lobby_connecting(0, lobby_meet_slow(now() - match_from)) && !mister_input_quit() && !mister_stopping();
@@ -75,10 +78,21 @@ static unsigned agreed(unsigned state) {
            (unsigned)net_delay() << 16;
 }
 
+/* 1 it runs, 0 it doesn't, -1 the TURN service failed and the lobby gives another way */
 int mister_net_start(void) {
+    int ok;
     front.rate = mister_rate();          /* the display's: fixed */
     front.catches_up = getenv("CVS2_NET_CATCHUP") != NULL && atoi(getenv("CVS2_NET_CATCHUP")) == 1;
-    if (!net_start(&front)) {
+    starting = 1;
+    ok = net_start(&front);
+    starting = 0;
+    if (!ok && (again || (net_way_lost() && lobby_meet_fall()))) {
+        return -1;
+    }
+    if (!ok) {
+        if (net_way_lost()) {
+            say("Netplay: the relay didn't answer.");
+        }
         mister_net_status(MISTER_NET_OVER, -1, "");
         return 0;
     }
@@ -98,6 +112,7 @@ static int find_way(void) {
         }
         wait_ms(5);
     }
+    again = 0;
     return way == 1 || (way == 2 && net_lane(relay, ticket));
 }
 
@@ -106,6 +121,9 @@ static int find_host(void) {
     char theirs[24], to[32], *args[4] = { "", "--join", to, NULL };
     int port = 0, got, n = 3;
     while ((got = meet(theirs, &port)) == 0) {
+        if (again) {
+            return -1;
+        }
         if (!mister_lobby_connecting(0, lobby_meet_slow(now() - match_from)) || mister_input_quit() || mister_stopping()) {
             return 0;
         }
@@ -123,21 +141,31 @@ static int find_host(void) {
     return 1;
 }
 
-int mister_net_match(void) {
+static int try_match(void) {
     char* host[] = { "", "--host", NULL };
-    int n = 2;
-    match_from = now();
-    front.fought = net_report_frame;
-    mister_lobby_connecting(1, 0);
+    int n = 2, r;
     if (!find_way()) {
         return 0;
     }
     if (lobby_meet_host()) {
         net_args(&n, host);
-    } else if (!find_host()) {
-        return 0;
+    } else if ((r = find_host()) <= 0) {
+        return r;
     }
-    return mister_net_start() && net_play();
+    r = mister_net_start();
+    return r > 0 ? net_play() : r;
+}
+
+int mister_net_match(void) {
+    int r;
+    match_from = now();
+    again = 0;
+    front.fought = net_report_frame;
+    mister_lobby_connecting(1, 0);
+    while ((r = try_match()) < 0) {
+        net_close();
+    }
+    return r;
 }
 
 void mister_net_end(void) {
