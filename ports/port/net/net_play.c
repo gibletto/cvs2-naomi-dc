@@ -1438,6 +1438,7 @@ static STATE* watch_state;          /* for its checksums */
 static unsigned watch_from;         /* CVS2_REPLAY_FROM: the frames before this one run undrawn, as fast as they can */
 #define NEWER "This match needs a newer version of the game: update to watch it."
 static int watch_other;             /* from another build, which may play as this one does */
+static int watch_data;              /* the players' disc or ROM isn't this one's: shown for as long as it plays the same */
 static int watch_same;              /* the state's checksums can be compared here (the fight's always can) */
 static unsigned watch_sums, watch_states, watch_bad, watch_first_bad;
 static double watch_skip_ms;
@@ -1896,13 +1897,20 @@ static int watch_turn(HOST_INPUT* in) {
         data_mine = game_data_id();
         naomi_run_frame();
         booted = 1;
+        watch_data = !shared.mixed && data_mine != watched.data;
+        if (watch_data) {
+            host_log("replay: the players' data is %016llX, and this one's %016llX: played for as long as its checksums agree",
+                     (unsigned long long)watched.data, (unsigned long long)data_mine);
+            watch_same = 0;
+            points_on = watch_log == NULL;
+        }
         state_sums_only = lockstep && watch_same;
         points_on = points_on && !state_sums_only;
         state_text_apart = shared.mixed;
         if (!state_init() || (!state_sums_only && (watch_state = state_new()) == NULL)) {
             watch_over("This replay couldn't be started.");
-        } else if (!shared.mixed && data_mine != watched.data) {
-            watch_over("This replay was made with other game data than yours.");
+        } else if (watch_data && data_mine == 0) {
+            watch_over("Your disc or ROM couldn't be read");
         }
         points_on = points_on && state_most() < 4u << 20;       /* more: there's no undo log, and each would be all of it */
         return 1;
@@ -1943,6 +1951,10 @@ static int watch_turn(HOST_INPUT* in) {
             watch_check(next, &now);
         }
         next++;
+        if (watch_data && watch_bad > 0) {
+            watch_over(shared.game >= GAME_DC ? "This match uses a different disc" : "This match uses a different ROM");
+            return 0;
+        }
         if (watch_other && watch_bad > 0) {
             watch_over("This match can't be shown any further: it was played on another version of the game.");
             return 0;

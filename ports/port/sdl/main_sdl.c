@@ -411,8 +411,8 @@ static int pace(void) {
         if (next_at == 0 || now > next_at + step * (holds_only() ? 1 : 30)) {
             next_at = now;  /* after a stall, don't catch up (up to half a second, unless it holds only) */
         }
-        if (now > next_at && pace_slow > 0) {
-            next_at = now;  /* ahead of the other side: nothing more to make up */
+        if (now > next_at && (pace_slow > 0 || (net_watching() && now > next_at + step))) {
+            next_at = now;  /* ahead of the other side, or a match watched, which has none: nothing more to make up */
         }
     } else {
         step = sync_step > 0 ? sync_step : freq / frame_rate;
@@ -1060,13 +1060,16 @@ static void draw_borders(const SDL_FRect* r) {
    catch-up doesn't freeze the picture */
 static int page_now;    /* a page of the front's own (page_show): drawn once, so never left out */
 
+static unsigned left_out, minute_left_out;      /* frames run but not shown, for the log */
+
 static int shown_now(int late) {
-    static int unshown;
+    static int unshown;     /* in a row */
     if (page_now || !late || !netting() || holds_only() || unshown >= 3) {
         unshown = 0;
         return 1;
     }
     unshown++;
+    left_out++, minute_left_out++;
     return 0;
 }
 
@@ -1154,6 +1157,10 @@ static void frames_mark(Uint64 now) {
             host_log("frames: %u late in the last minute, the worst %.1f ms at frame %u", run.minute_late,
                      run.minute_worst_ms, run.minute_worst_at);
         }
+        if (minute_left_out != 0) {
+            host_log("frames: %u run but not shown in the last minute, to catch up", minute_left_out);
+            minute_left_out = 0;
+        }
         run.minute_late = 0, run.minute_worst_ms = 0, run.minute_at = now;
     }
 }
@@ -1168,6 +1175,9 @@ static void frames_report(void) {
              "present and wait %.2f ms on average", (int)s / 60, (int)s % 60, presented, s > 0 ? run.frames / s : 0.0,
              run.late, worst, (double)run.game * 1000.0 / freq / n, (double)run.draw * 1000.0 / freq / n,
              (double)(present_ticks - run.draw) * 1000.0 / freq / n);
+    if (left_out != 0) {
+        host_log("exit: %u frames run but not shown, to catch up", left_out);
+    }
     if (nl_tex_clashes != 0) {
         host_log("textures: %u hash matches told apart by their bytes", nl_tex_clashes);
     }
