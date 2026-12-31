@@ -78,6 +78,7 @@ static pthread_t guard;
 static int guarded, guard_quit;
 static int16_t out_last[2];         /* the last sample written */
 static uint64_t put_at;             /* when the last frame was written */
+int mister_audio_unheard;
 static int faded;                   /* the guard brought out_last down to silence: the next frame fades in */
 static unsigned dry_left = 40;
 
@@ -214,6 +215,18 @@ static void watch_comp(int q) {
     missed = 0;
 }
 
+/* the last sample written brought down to silence after it; out_lock held */
+static void fade_out(void) {
+    int16_t tail[FADE * 2];
+    int i;
+    for (i = 0; i < FADE; i++) {
+        tail[i * 2] = (int16_t)(out_last[0] * (FADE - 1 - i) / FADE);
+        tail[i * 2 + 1] = (int16_t)(out_last[1] * (FADE - 1 - i) / FADE);
+    }
+    put(tail, FADE);
+    faded = 1;
+}
+
 /* the guard's thread: while a frame is overdue, the ring watched every 2 ms; with less than GUARD_BYTES left, the last
    sample written is played down to silence after it */
 static void* guard_thread(void* arg) {
@@ -224,14 +237,7 @@ static void* guard_thread(void* arg) {
         struct timespec t;
         int q;
         if (!faded && put_at != 0 && now - put_at > snd_base_us() && (q = queued()) >= 0 && q < GUARD_BYTES) {
-            int16_t tail[FADE * 2];
-            int i;
-            for (i = 0; i < FADE; i++) {
-                tail[i * 2] = (int16_t)(out_last[0] * (FADE - 1 - i) / FADE);
-                tail[i * 2 + 1] = (int16_t)(out_last[1] * (FADE - 1 - i) / FADE);
-            }
-            put(tail, FADE);
-            faded = 1;
+            fade_out();
         }
         /* until the next frame is due, or 2 ms while it is late */
         now = faded || put_at == 0 ? now + 20000 : now - put_at < snd_base_us() ? put_at + snd_base_us() : now + 2000;
@@ -317,7 +323,11 @@ static void make(void) {
     if (mister_timed) {
         mister_audio_make_us = (uint32_t)(cpu_us() - t0);
     }
-    publish(s, n);
+    if (mister_audio_unheard) {
+        mister_audio_unheard = 0;
+    } else {
+        publish(s, n);
+    }
 }
 
 static void run_pending(void) {
@@ -526,6 +536,15 @@ static void frame_length(void) {
     room = room < 0 ? 0 : room < base ? room : base;
     more = owed <= 0 ? 0 : owed < room ? (uint32_t)owed : (uint32_t)room;
     snd_set_frame_us(base + more);
+}
+
+void mister_audio_cut(void) {
+    settle();
+    pthread_mutex_lock(&out_lock);
+    if (dev >= 0 && !faded && put_at != 0) {
+        fade_out();
+    }
+    pthread_mutex_unlock(&out_lock);
 }
 
 void mister_audio_frame(void) {

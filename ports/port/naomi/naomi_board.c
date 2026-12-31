@@ -519,10 +519,10 @@ void naomi_run_frame(void) {
     float_mode();
     if (!board_resim) {
         /* the sound made what the game's state asks, after frames run again that asked for other things */
-        snd_settle();
         if (state_settle != NULL) {
             state_settle();
         }
+        snd_settle();
     }
     frames++;
     board_runs++;

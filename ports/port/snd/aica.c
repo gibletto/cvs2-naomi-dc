@@ -241,16 +241,56 @@ static void channel_stop(int c) {
     reg[c * 0x80 + 1] &= (uint8_t)~0x40;
 }
 
+#define AD_FROM_MOST 16
+static struct {
+    uint32_t sa;
+    int32_t prev, step;
+} ad_from[AD_FROM_MOST];
+static int ad_from_n;
+
+void aica_adpcm_run(int32_t* prev, int32_t* step, const uint8_t* src, uint32_t bytes) {
+    int32_t s = *prev, ad = *step, d;
+    uint32_t i;
+    for (i = 0; i < bytes * 2; i++) {
+        int n = src[i >> 1] >> ((i & 1) * 4) & 15;
+        d = ad * ((n & 7) * 2 + 1) >> 3;
+        d = d > 32767 ? 32767 : d;
+        s = n & 8 ? s - d : s + d;
+        s = s > 32767 ? 32767 : s < -32768 ? -32768 : s;
+        ad = ad * adpcm_scale[n & 7] >> 8;
+        ad = ad < 127 ? 127 : ad > 24576 ? 24576 : ad;
+    }
+    *prev = s, *step = ad;
+}
+
+void aica_adpcm_from(uint32_t addr, int32_t prev, int32_t step) {
+    int i;
+    addr &= aica_ram_mask;
+    for (i = 0; i < ad_from_n && ad_from[i].sa != addr; i++) {
+    }
+    if (i < AD_FROM_MOST) {
+        ad_from[i].sa = addr, ad_from[i].prev = prev, ad_from[i].step = step;
+        ad_from_n += i == ad_from_n;
+    }
+}
+
 static void key_on(int c) {
     CHANNEL* h = &ch[c];
-    uint32_t nx;
-    int looped;
+    uint32_t nx, sa = (CR(c, 0x00) & 0x7F) << 16 | CR(c, 0x04);
+    int looped, i;
     if (ch_on[c] && h->eg_state != EG_RELEASE) {
         return;
     }
     memset(h, 0, sizeof *h);
     ch_on[c] = 1;
     h->ad_step = 127;
+    for (i = 0; i < ad_from_n; i++) {
+        if (ad_from[i].sa == sa) {
+            h->ad_prev = ad_from[i].prev, h->ad_step = ad_from[i].step;
+            ad_from[i] = ad_from[--ad_from_n];
+            break;
+        }
+    }
     h->eg_state = EG_ATTACK;
     h->eg = 0x3FF << 16;
     if (eff_rate(c, CR(c, 0x10) & 31) >= 62) {

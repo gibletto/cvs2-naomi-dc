@@ -27,6 +27,7 @@
 #define TARGET 3.0                  /* frames kept queued, shared */
 #define TARGET_EXCLUSIVE 1.5        /* exclusive: held through a fight at 3.6 ms periods; 1.0 ran dry as it started */
 #define FADE 128                    /* samples to silence where the queue runs dry, and back after */
+#define FADE_CUT 512                /* and after a cut (sdl_audio_cut) */
 
 #ifdef CVS2_SDL3
 static SDL_AudioStream* dev;        /* converts to the device's own rate */
@@ -43,6 +44,8 @@ static FILE* wav;                   /* CVS2_WAV: every frame's sound, the same i
 static uint32_t wav_samples;
 static int16_t out_last[2];         /* the last sample queued */
 static int faded;                   /* the queue ran dry, its last sample brought down to silence: the next fades in */
+static int over;                    /* the queue grew far too long: nothing more until it is back to its length */
+static int cut;                     /* and that was a cut */
 static int reopened;                /* on another output: its first fill isn't counted as running dry */
 static double target = TARGET;      /* frames kept queued */
 #ifdef CVS2_SDL3
@@ -570,9 +573,9 @@ static void queue(const int16_t* in, int n, double stretch, int fade_in) {
     pos -= n;
     in_last[0] = in[(n - 1) * CHANNELS];
     in_last[1] = in[(n - 1) * CHANNELS + 1];
-    for (i = 0; fade_in && i < FADE && i < o; i++) {
+    for (i = 0; i < fade_in && i < o; i++) {
         for (c = 0; c < CHANNELS; c++) {
-            out[i * CHANNELS + c] = (int16_t)(out[i * CHANNELS + c] * i / FADE);
+            out[i * CHANNELS + c] = (int16_t)(out[i * CHANNELS + c] * i / fade_in);
         }
     }
     if (o > 0) {
@@ -597,6 +600,41 @@ static double backstop(double frames) {
     }
     last = now;
     return frames;
+}
+
+/* what is queued brought down to silence at its end */
+static void fade_end(void) {
+    int16_t tail[FADE_CUT * CHANNELS];
+    int i, c;
+    for (i = 0; i < FADE_CUT; i++) {
+        for (c = 0; c < CHANNELS; c++) {
+            tail[i * CHANNELS + c] = (int16_t)(out_last[c] * (FADE_CUT - 1 - i) / FADE_CUT);
+        }
+    }
+    put(tail, FADE_CUT);
+}
+
+/* what is queued brought down to silence, and the next frame up from it: its sound has nothing to do with the last's */
+void sdl_audio_cut(void) {
+    if (!dev) {
+        return;
+    }
+#ifdef CVS2_SDL3
+    SDL_LockAudioStream(dev);
+#endif
+    if (!faded && !over) {
+        fade_end();
+    }
+    faded = cut = 1;
+#ifdef CVS2_SDL3
+    SDL_UnlockAudioStream(dev);
+#endif
+}
+
+/* a frame's sound made, and not played */
+void sdl_audio_unheard(void) {
+    const int16_t* s;
+    snd_frame(&s);
 }
 
 void sdl_audio_frame(void) {
@@ -646,20 +684,29 @@ void sdl_audio_frame(void) {
         int q = (int)((target - 1) * dev_rate * snd_base_us() / 1e6);
         put(quiet, q < 4096 ? q : 4096);
         frames = level = queued_frames();
-        fade = 1;
-        faded = 0;
+        fade = cut ? FADE_CUT : FADE;
+        faded = cut = over = 0;
         if (reopened) {
             reopened = 0;
         } else if (dry++ > 0 && getenv("CVS2_SNDDBG") != NULL) {
             host_log("audio: ran dry after %d frames", played);
         }
-    } else if (frames > 4 * target) {
-        level = target;
+    } else if (frames > 4 * target || (over && frames > target)) {
+        /* far too far ahead, as with an output slow in its first seconds: one gap, faded into and out of, and not a
+           frame gone here and there */
+        if (!over) {
+            fade_end();
+            over = 1;
+        }
         dropped++;
 #ifdef CVS2_SDL3
         SDL_UnlockAudioStream(dev);
 #endif
-        return;     /* far too far ahead: this one is dropped */
+        return;
+    } else if (over) {
+        over = 0;
+        level = frames;
+        fade = FADE_CUT;
     }
     if (played >= 120) {    /* past the start */
         lo = frames < lo ? frames : lo;

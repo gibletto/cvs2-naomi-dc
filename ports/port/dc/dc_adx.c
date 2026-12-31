@@ -1040,6 +1040,7 @@ void ADXT_StartFname(ADXT adxt, char* fname) {
     uint64_t t = fl_now();
     if (adxt != NULL) {
         adx_ask.start++;
+        snd_song_started(SND_SONG_DC);
         adx_ask.on = 1;
         adx_ask.pause = 0;
         snprintf(adx_ask.name, sizeof adx_ask.name, "%s", fname);
@@ -1162,6 +1163,24 @@ void ADXT_SetOutVol(ADXT adxt, Sint32 vol) {
     }
 }
 
+/* after a jump: the file just opened played from where it would be by now, or ended. One whose header isn't read yet
+   (3DS, PSP) plays from its start */
+static void resume(ADXT p) {
+    uint64_t gone = snd_song_gone(SND_SONG_DC, p->rate);
+    if (gone < 32 || p->stat != ADXT_STAT_PLAYING || !TAIL_READY(p)) {
+        return;
+    }
+    if (p->loop && gone >= p->loop_end) {
+        gone = p->loop_start + (gone - p->loop_end) % (p->loop_end - p->loop_start);
+    }
+    if (gone >= p->total) {
+        end_file(p);
+        return;
+    }
+    p->sample = (uint32_t)gone & ~31u;
+    host_log("adx: %s: on from sample %u of %u", p->name, p->sample, p->total);
+}
+
 /* the player made to do what the game asked, where it hasn't: started again or stopped, then paused and its volume */
 void dc_adx_settle(void) {
     ADXT p = &player;
@@ -1170,6 +1189,7 @@ void dc_adx_settle(void) {
     }
     if (adx_ask.on && (!adx_done.on || adx_ask.start != adx_done.start || strcmp(adx_ask.name, adx_done.name) != 0)) {
         ADXT_StartFname_body(p, adx_ask.name);
+        resume(p);
         adx_done.pause = 0;
     } else if (!adx_ask.on && adx_done.on) {
         adx_stop(p);

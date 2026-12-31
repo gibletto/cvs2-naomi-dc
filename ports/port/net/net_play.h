@@ -45,12 +45,17 @@ void net_watch_end(const char* why);    /* no more will come; why: what to say a
 int net_watch_color(int* pl, int* slot, void* piece);     /* the next of the players' own colours due by now, as net_share_kept
                                                              was given them: their size, 0 none, -1 once at the start */
 /* START pauses it, and starts it again (a live one then goes on at the newest); held, it plays from the start. LEFT and
-   RIGHT go back and on, and DOWN held leaves. A pause stops after one more frame, for a front that has to keep that
-   one's picture: 2 when it's the next, 1 stopped */
+   RIGHT go back and on, faster the longer they're held and further with an attack button; a live one gone to its newest
+   goes on from there. UP shows the time or hides it, and DOWN held leaves. A pause stops after one more frame, for a
+   front that has to keep that one's picture: 2 when it's the next, 1 stopped */
 int net_watch_paused(void);
 void net_watch_pause(void);             /* as START */
-int net_watch_progress(int* at, int* of);   /* where it is and how long, in seconds: 1 while paused and for a moment after
-                                               a move, when it should be shown */
+int net_watch_progress(int* at, int* of);   /* where it is and how long, in seconds: 1 when it should be shown, while
+                                               paused, after UP and for a moment after a move */
+int net_watch_newest(void);             /* a live one at the newest there is */
+void net_watch_point(double part, int held);    /* the mouse on the bar, 0 to 1 along it; gone to once it's let go */
+void net_watch_step(int way);           /* its wheel: as LEFT (-1) or RIGHT (1) */
+int net_watch_moved(void);              /* 1 once after a move: the sound before it is to fade out */
 int net_watch_skipping(void);           /* on its way to where it starts, undrawn: how far in percent, or -1 */
 int net_start(const NET_FRONT* front);  /* before the game starts: the other side found, and its settings agreed */
 void net_settings(int* unlock, int* freeplay, int* country, int* match_type, int* boss_rush);   /* the host's, for both (NULL: not that one) */

@@ -39,6 +39,8 @@ extern void (*mister_gl_drawn)(unsigned frame);     /* on the drawing thread, on
 /* the sound: 44.1 kHz from the AICA, stretched a little to keep about three frames queued, out at 48 kHz, made on
    a thread of its own */
 void mister_audio_open(void);
+void mister_audio_cut(void);                /* what is queued faded out, and the next frame in */
+extern int mister_audio_unheard;            /* the next frame's sound is made, and not played */
 void mister_audio_frame(void);              /* after each frame: its sound begun */
 void mister_audio_idle(void);               /* until the frame's sound is made */
 void mister_audio_close(void);

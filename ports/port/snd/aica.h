@@ -61,6 +61,11 @@ extern uint32_t aica_watch_gen;     /* moved by each chunk and each write to a c
                                        or 0x280C: what snd_drv.c's channel watch reads */
 void aica_arm_intclear(uint32_t v, int n);  /* the sound CPU's INTCLEAR written n times over: as once, unless the writes
                                                are logged or traced */
+
+/* a stream started partway: the ADPCM decoder run over the bytes before (prev 0 and step 127 at its start), and the
+   channel next keyed on at an SH4 address in the RAM starting from there */
+void aica_adpcm_run(int32_t* prev, int32_t* step, const uint8_t* src, uint32_t bytes);
+void aica_adpcm_from(uint32_t addr, int32_t prev, int32_t step);
 void aica_set_dsp(int on);
 void aica_set_dsp_jit(int mode);   /* the DSP's program as the host's code: 1 on, 2 each sample checked, 0 off */
 void aica_set_reverb(int on);     /* a cheap reverb in the DSP's place, when it is off */

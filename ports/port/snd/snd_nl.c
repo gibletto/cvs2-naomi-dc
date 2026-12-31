@@ -45,6 +45,7 @@
 #define SND_REQ_VALID 0x80
 #define SND_REQ_STATUS 0x2000a0
 #define SND_REQ_PACK 0x18a0
+#define SND_REQ_SE_OFF 0x0300a0 /* every effect and voice stopped; the streams play on */
 #define SND_ERR_TIMEOUT -256
 #define SND_DRIVER_MIN 0x6e0
 
@@ -302,6 +303,57 @@ static int heard_new(uint32_t request) {
     return 1;
 }
 
+/* a jump through a match watched. The sounds of the frames gone past are never made, or the driver's ring would fill
+   with them (64) and lose the next song's start. What the game has set for good, the last volume and pan of each
+   channel and stereo or mono, is kept all along, and sent again once it lands (snd_settle): the driver isn't put
+   back by a jump, and the game thinks they are set */
+int snd_skipping;
+static SND_SETS sets;
+static int jumped;
+
+static void set_request(uint32_t request) {
+    uint32_t kind = request & 0xff00ffffu, what = request & 0xffffff;
+    int i;
+    jumped |= snd_skipping;
+    if (what == 0x0800a0 || what == 0x0900a0) {
+        sets.mono = request;
+    }
+    if ((request & 0xf0) != 0xb0) {
+        return;
+    }
+    for (i = 0; i < sets.n && (sets.req[i] & 0xff00ffffu) != kind; i++) {
+    }
+    if (i == SND_SETS_MOST) {
+        return;
+    }
+    if (i < sets.n) {       /* to the end: one for all of a port's channels comes after those before it */
+        sets.n--;
+        memmove(&sets.req[i], &sets.req[i + 1], (size_t)(sets.n - i) * sizeof *sets.req);
+    }
+    sets.req[sets.n++] = request;
+}
+
+void snd_sets_keep(SND_SETS* to) {
+    *to = sets;
+}
+
+void snd_sets_back(const SND_SETS* from) {
+    sets = *from;
+}
+
+void snd_jumped(void) {
+    jumped = 1;
+}
+
+void snd_song_started(int song) {
+    sets.song[song] = host_frame();
+}
+
+/* by the frame to come, which this is asked before */
+uint64_t snd_song_gone(int song, uint32_t rate) {
+    return jumped ? (uint64_t)(host_frame() + 1 - sets.song[song]) * snd_base_us() * rate / 1000000 : 0;
+}
+
 /* the game never looks at the result, so it can be put in after the frame being made */
 int32_t nlsndSeqRequest(uint32_t request) {
     if (!(request & SND_REQ_VALID)) {
@@ -310,7 +362,11 @@ int32_t nlsndSeqRequest(uint32_t request) {
     if (inited) {
         level_request(request);
     }
-    if (!snd_enabled() || !inited || !heard_new(request)) {
+    if (!snd_enabled() || !inited) {
+        return 0;
+    }
+    set_request(request);
+    if (snd_skipping || !heard_new(request)) {
         return 0;
     }
     if (!snd_defer(seq_work, (int)request, 0)) {
@@ -1258,15 +1314,42 @@ void snd_state(STATE_ADD add) {
     s3l_state(add);
 }
 
+/* after a jump: the packs' levels and what the game has set, and all of it read before the streams' own requests */
+static void settle_sets(void) {
+    static const uint16_t kinds[4] = { 0x04a0, 0x10a0, 0x05a0, 0x11a0 };
+    int i;
+    SND_CALL();
+    for (i = 0; i < SND_PORTS * 4; i++) {
+        if (slot[i / 4].id != -1) {
+            request_now((uint32_t)i / 4 << 24 | (level[i / 4][i % 4] & 0x7fu) << 16 | kinds[i % 4]);
+        }
+    }
+    for (i = 0; i < sets.n; i++) {
+        request_now(sets.req[i]);
+    }
+    if (sets.mono != 0) {
+        request_now(sets.mono);
+    }
+    wait_for(ring == MB_RING ? MB_RING_END - 4 : ring - 4, 1);
+}
+
 /* before each frame that isn't run again: the driver's packs and the streams made what the game's state asks, after
    a load and frames run again that asked for others */
 void snd_settle(void) {
     if (!inited) {
         return;
     }
+    if (snd_enabled() && jumped) {
+        SND_CALL();
+        request_now(SND_REQ_SE_OFF);
+    }
     if (snd_enabled() && held_differ()) {
         SND_CALL();
         held_arrange(NULL, -1);
     }
+    if (snd_enabled() && jumped) {
+        settle_sets();
+    }
     s3l_settle();
+    jumped = 0;
 }

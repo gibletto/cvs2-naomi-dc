@@ -55,6 +55,8 @@
 
 void sdl_audio_open(void);         /* sdl_audio.c */
 void sdl_audio_frame(void);
+void sdl_audio_unheard(void);
+void sdl_audio_cut(void);
 void sdl_audio_close(void);
 void sdl_audio_event(const SDL_Event* e);   /* an output unplugged */
 void snd_close(void);
@@ -1075,6 +1077,7 @@ static int shown_now(int late) {
 
 /* t, and over (a 640 by 480 layer, or NULL) on top of it in the same place */
 static void show_over(SDL_Texture* t, SDL_Texture* over) {
+    int unseen;
 #ifdef CVS2_SDL3
     SDL_FRect r = { 0, 0, 0, 0 };
 #endif
@@ -1105,7 +1108,11 @@ static void show_over(SDL_Texture* t, SDL_Texture* over) {
         window_shot[0] = 0;
     }
 #endif
-    if (shown_now(pace())) {
+    unseen = 0;
+#ifdef CVS2_NETPLAY
+    unseen = stats_now && net_watch_paused();   /* a watched match on its way to its pause: that's shown next */
+#endif
+    if (shown_now(pace()) && !unseen) {
         SDL_RenderPresent(renderer);
     }
 #ifdef CVS2_SDL3
@@ -1722,20 +1729,51 @@ void menu_mouse_event(SDL_Event* e) {
 }
 
 #ifdef CVS2_NETPLAY
-/* a watched match's pause: how far it is too */
-static void watch_paused(uint32_t* to, int w, int h) {
-    int at, of;
-    menu_paused(to, w, h);
-    if (net_watch_progress(&at, &of)) {
-        net_progress_draw(to, w, h, at, of);
+/* the mouse in a watched match, only while it's paused: its bar clicked or dragged, and the wheel steps */
+static int watch_mouse(SDL_Event* e) {
+    static int dragging;
+    double part;
+    if (e->type == SDL_EVENT_MOUSE_WHEEL) {
+        if (e->wheel.y != 0 && net_watch_paused()) {
+            net_watch_step(e->wheel.y > 0 ? 1 : -1);
+        }
+        return 1;
     }
+    if (e->type == SDL_EVENT_MOUSE_BUTTON_UP) {
+        if (dragging && e->button.button == SDL_BUTTON_LEFT) {
+            menu_mouse_event(e);
+            net_watch_point(net_watch_bar_at(RD_WIDTH, RD_HEIGHT, (int)e->button.x, (int)e->button.y, 1), 0);
+            dragging = 0;
+        }
+        return 1;
+    }
+    if (e->type == SDL_EVENT_MOUSE_MOTION) {
+        if (dragging) {
+            dragging = (e->motion.state & SDL_BUTTON_LMASK) != 0;   /* let go where we didn't hear of it */
+            menu_mouse_event(e);
+            net_watch_point(net_watch_bar_at(RD_WIDTH, RD_HEIGHT, (int)e->motion.x, (int)e->motion.y, 1), dragging);
+        }
+        return 1;
+    }
+    if (e->type != SDL_EVENT_MOUSE_BUTTON_DOWN) {
+        return 0;
+    }
+    if (e->button.button == SDL_BUTTON_LEFT) {
+        menu_mouse_event(e);
+        part = net_watch_paused() ? net_watch_bar_at(RD_WIDTH, RD_HEIGHT, (int)e->button.x, (int)e->button.y, 0) : -1;
+        dragging = part >= 0;
+        if (dragging) {
+            net_watch_point(part, 1);
+        }
+    }
+    return 1;
 }
 #endif
 
 static void present_paused(void) {
 #ifdef CVS2_NETPLAY
     if (net_watching()) {
-        present_over(watch_paused, 0xC0000000u);
+        present_over(net_watch_pause_draw, 0xC0000000u);
         return;
     }
 #endif
@@ -2396,6 +2434,11 @@ int main(int argc, char** argv) {
             if (!netting() && menu_event(&e)) {
                 continue;
             }
+#ifdef CVS2_NETPLAY
+            if (net_watching() && !menu_active() && watch_mouse(&e)) {
+                continue;
+            }
+#endif
             if (e.type == SDL_EVENT_QUIT || (e.type == SDL_EVENT_KEY_DOWN && key_sym(&e) == SDLK_ESCAPE)) {
 #ifdef CVS2_NETPLAY
                 if (e.type != SDL_EVENT_QUIT && net_ui && (net_play() || net_watching())) {
@@ -2469,7 +2512,7 @@ int main(int argc, char** argv) {
             pause_ask();
         }
 #ifdef CVS2_NETPLAY
-        sdl_audio_turn(menu_active() || paused || net_watch_paused() == 1);
+        sdl_audio_turn(menu_active() || paused || net_watch_paused());
 #else
         sdl_audio_turn(menu_active() || paused);
 #endif
@@ -2543,13 +2586,20 @@ int main(int argc, char** argv) {
                 custom_color_net();
                 run.game += SDL_GetPerformanceCounter() - t0 - (present_ticks - presenting);
             }
+            if (net_watch_moved()) {
+                sdl_audio_cut();
+            }
             if (shown) {
 #ifdef CVS2_OSC
                 if (net_watching()) {
                     osc_update();
                 }
 #endif
-                sdl_audio_frame();
+                if (net_watch_paused()) {
+                    sdl_audio_unheard();    /* the one frame a paused match moved to: no blip of it */
+                } else {
+                    sdl_audio_frame();
+                }
             } else if (net_watch_paused() == 1) {
                 present_paused();
                 frames_idle();

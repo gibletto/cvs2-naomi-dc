@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "aica.h"
 #include "naomi_host.h"
 #include "naomi_state.h"
 #include "snd.h"
@@ -661,6 +662,64 @@ static void s3l_start(int port)
     p->read = p->start;
     p->base = 0;
     p->pos = 0;
+    aica_adpcm_from(p->buf[0][0], 0, 127);
+    if (p->chs == 2) {
+        aica_adpcm_from(p->buf[1][0], 0, 127);
+    }
+}
+
+/* a 4-bit stream started partway: each sample is a step from the one before, so the bytes gone are decoded first */
+static void s3l_decode_gone(const S3LPORT* p, uint32_t bytes)
+{
+    static uint8_t half[S3L_HALF];
+    uint32_t at;
+    int ch;
+
+    for (ch = 0; ch < p->chs; ch++) {
+        int32_t prev = 0, step = 127;
+        for (at = 0; at < bytes; at += S3L_HALF) {
+            s3l_fetch(p->start + at * (uint32_t)p->chs + (uint32_t)ch * S3L_HALF, half);
+            aica_adpcm_run(&prev, &step, half, bytes - at < S3L_HALF ? bytes - at : S3L_HALF);
+        }
+        aica_adpcm_from(p->buf[ch][0], prev, step);
+    }
+}
+
+/* after a jump: a port started where its song would be by now, or left quiet if it would have ended. A stereo one
+   starts at the nearest half buffer, as its channels' halves take turns in the ROM */
+static void s3l_resume(int port)
+{
+    S3LPORT* p = &s3l_port[port];
+    uint64_t gone = snd_song_gone(port, p->hd.freq != 0 ? p->hd.freq : 44100);
+    uint32_t half = p->wrap / 2, n;
+
+    if (p->loop && p->end != 0) {
+        gone %= p->end;
+    }
+    if (gone >= p->end) {
+        return;
+    }
+    s3l_start(port);
+    if (p->chs == 2) {
+        n = (uint32_t)((gone + half / 2) / half);
+        if (n > 0 && n * half >= p->end) {
+            n--;
+        }
+        p->read += n * S3L_HALF * 2;
+        p->left = p->size / 2 - n * S3L_HALF;
+        p->base = n * half;
+        n *= S3L_HALF;
+    } else {
+        n = (uint32_t)(gone * S3L_HALF / half) & ~31u;      /* the bytes gone: the ROM is read from 32 */
+        p->read += n;
+        p->base = (uint32_t)((uint64_t)n * half / S3L_HALF);
+    }
+    if (n > 0) {
+        if (s3l_bits[p->hd.format] == 4) {
+            s3l_decode_gone(p, n);
+        }
+        host_log("s3l: port %d: on from sample %u of %u", port, (unsigned)p->base, (unsigned)p->end);
+    }
 }
 
 static void s3l_stop(int port)
@@ -700,7 +759,7 @@ static void s3l_settle_port(int port)
         d->vol = S3L_HEAD_VOL;
     }
     if (a->on && (!d->on || a->start != d->start)) {
-        s3l_start(port);
+        s3l_resume(port);
     } else if (!a->on && d->on) {
         s3l_stop(port);
     }
@@ -731,6 +790,7 @@ int s3lStartPort(int port)
         return -1;
     }
     s3l_ask[port].start++;
+    snd_song_started(port);
     s3l_ask[port].on = 1;
     s3l_asked(port);
     return 0;

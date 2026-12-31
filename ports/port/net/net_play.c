@@ -52,6 +52,7 @@
 #ifdef __linux__
 #define _GNU_SOURCE     /* CPU_SET */
 #endif
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -82,6 +83,7 @@
 #include "lobby_relay.h"
 #include "lobby_turn.h"
 #include "game_id.h"
+#include "snd.h"
 
 #define INPUT_SIZE 4
 #define PROTO 15
@@ -1545,20 +1547,26 @@ void net_watch_pause(void) {
 /* ---- going back and on in it: the state kept as it plays, loaded again, and the frames from there run undrawn ---- */
 
 enum { POINT_EACH = 600, POINTS = 60, SAME = 90 };     /* the undo log goes back 64 saves */
-enum { MOVE_SECONDS = 10, MOVE_AGAIN = 300, RESTART_MS = 800, DOWN_MS = 800, SETTLE_MS = 400, SHOWN_MS = 2000,
-       QUIET_MS = 400 };
+enum { MOVE_SECONDS = 10, MOVE_MORE = 30 /* with an attack button */, GLIDE_MS = 400, RESTART_MS = 800, DOWN_MS = 800,
+       SETTLE_MS = 400, SHOWN_MS = 2000, QUIET_MS = 400 };
 typedef struct {
     STATE* state;
     unsigned char* drawing;     /* state_drawing's */
     uint32_t changes;           /* nl_tex_changes then: it's no good once the textures have changed */
+    SND_SETS sound;
 } POINT;
 static POINT points[POINTS];    /* the oldest first */
 static STATE* point_start;      /* the first frame's, whole: from there every texture is loaded again */
 static unsigned char* point_start_drawing;
+static SND_SETS point_start_sound;
 static int npoints;
 static int points_on;
 static unsigned move_base;                  /* the frame a move's undrawn frames began at */
-static double moved_at, start_at, again_at, down_at;    /* ms: the last move; START, LEFT or RIGHT, and DOWN pressed */
+static double moved_at, start_at, way_at, down_at;      /* ms: the last move; START, LEFT or RIGHT, and DOWN pressed */
+static double glided_at;                    /* ms: LEFT or RIGHT held, how far it has got */
+static int pointing;                        /* the mouse holds the bar */
+static int moved;                           /* gone elsewhere, for net_watch_moved */
+static int watch_time;                      /* UP: the time shown all along */
 static int aiming, aim_newest;              /* LEFT and RIGHT have chosen aim; aim_newest: as far on as there is */
 static unsigned aim;
 static double aimed_at;
@@ -1585,6 +1593,7 @@ static void point_keep(void) {
         if (point_start_drawing != NULL) {
             state_drawing(point_start_drawing, NULL);
         }
+        snd_sets_keep(&point_start_sound);
     }
     if (!points_on || next == 0 || next % POINT_EACH != 0 ||
         (npoints > 0 && state_tag_of(points[npoints - 1].state) >= (int)next)) {
@@ -1599,6 +1608,7 @@ static void point_keep(void) {
     p.state = p.state != NULL ? p.state : state_new();
     p.drawing = p.drawing != NULL ? p.drawing : malloc(state_drawing(NULL, NULL));
     p.changes = nl_tex_changes;
+    snd_sets_keep(&p.sound);
     points[npoints] = p;
     if (p.state != NULL && p.drawing != NULL) {
         npoints++;
@@ -1623,12 +1633,14 @@ static void watch_move(unsigned to) {
         }
         if (p != NULL) {
             state_drawing(NULL, p->drawing);
+            snd_sets_back(&p->sound);
             next = (unsigned)state_tag_of(p->state);
         } else if (point_start != NULL) {
             state_whole_load(point_start);
             if (point_start_drawing != NULL) {
                 state_drawing(NULL, point_start_drawing);
             }
+            snd_sets_back(&point_start_sound);
             next = 0;
         } else {
             return;
@@ -1639,24 +1651,63 @@ static void watch_move(unsigned to) {
     watch_from = to, move_base = next;
     watch_skip_ms = 0;
     moved_at = now_ms();
+    moved = 1;
+    snd_jumped();
     watch_paused = watch_paused != 0 ? 2 : 0;       /* the pause on the new frame */
     host_log("replay: from frame %u to %u, by way of %u (%.0f ms)", was, to, next, moved_at - t0);
 }
 
+static int watch_going(void) {
+    return watch_live && watch_state_now == W_GOING;
+}
+
+static unsigned watch_at(void) {
+    return aiming ? aim : next < watch_from ? watch_from : next;
+}
+
 /* LEFT and RIGHT: where to is shown at once, and gone to when the presses stop */
-static void watch_step(int way) {
-    unsigned by = (unsigned)(MOVE_SECONDS * (shared.rate / 1000.0) + 0.5), have = replay_frames();
-    unsigned at = aiming ? aim : next < watch_from ? watch_from : next;
-    unsigned end = watch_live && watch_state_now == W_GOING ? newest_start() : have > by / 5 ? have - by / 5 : 0;
+static void watch_aim(int way, double seconds) {
+    double rate = shared.rate / 1000.0;
+    unsigned have = replay_frames(), at = watch_at(), by = (unsigned)(seconds * rate + 0.5), last = (unsigned)(2 * rate);
+    unsigned end = watch_going() ? newest_start() : have > last ? have - last : 0;
     aim = way < 0 ? (at > by ? at - by : 0) : at + by < end ? at + by : end > at ? end : at;
     aim_newest = way > 0 && at + by >= end && watch_live;
     aiming = 1;
     aimed_at = now_ms();
 }
 
+/* held: 30 seconds a second at first, twice as fast after each second, up to the whole match in three */
+static void watch_glide(int way, int more, double t) {
+    double held = (t - way_at - GLIDE_MS) / 1000, most = replay_frames() / (shared.rate / 1000.0) / 3;
+    double speed = 30 * pow(2, held < 20 ? held : 20) * (more ? MOVE_MORE / MOVE_SECONDS : 1);
+    double ms = t - glided_at < 100 ? t - glided_at : 100;
+    most = most < 30 ? 30 : most;
+    watch_aim(way, (speed < most ? speed : most) * ms / 1000);
+    glided_at = t;
+}
+
+void net_watch_point(double part, int held) {
+    unsigned end = watch_going() ? newest_start() : replay_frames();
+    if (role != WATCH || !booted || over) {
+        return;
+    }
+    pointing = held;
+    aim = 0;
+    aiming = 1;
+    watch_aim(1, (part < 0 ? 0 : part > 1 ? 1 : part) * end / (shared.rate / 1000.0));
+    aimed_at = held ? aimed_at : aimed_at - SETTLE_MS;
+}
+
+void net_watch_step(int way) {
+    if (role == WATCH && booted && !over) {
+        watch_aim(way, MOVE_SECONDS);
+    }
+}
+
 static void watch_settle(void) {
     aiming = 0;
     watch_follow = aim_newest;
+    watch_paused = watch_follow && watch_going() ? 0 : watch_paused;     /* back to live */
     if (aim > next + SAME || aim + SAME < next) {       /* a LEFT and a RIGHT make none */
         watch_move(aim);
     } else {
@@ -1670,6 +1721,8 @@ static void watch_over(const char* text);
 static void watch_buttons(uint32_t held) {
     uint32_t pressed = held & ~watch_held;
     double t = now_ms();
+    int way = held & JVS_LEFT ? -1 : held & JVS_RIGHT ? 1 : 0;
+    int more = (held & (JVS_B1 | JVS_B2 | JVS_B3 | JVS_B4 | JVS_B5 | JVS_B6)) != 0;
     watch_held = held;
     if (pressed & JVS_START) {
         net_watch_pause();
@@ -1690,13 +1743,19 @@ static void watch_buttons(uint32_t held) {
         watch_over(NET_LEFT);
         return;
     }
-    if ((pressed & (JVS_LEFT | JVS_RIGHT)) || ((held & (JVS_LEFT | JVS_RIGHT)) && again_at != 0 && t >= again_at)) {
-        again_at = t + (pressed & (JVS_LEFT | JVS_RIGHT) ? 2 : 1) * MOVE_AGAIN;
-        watch_step(held & JVS_LEFT ? -1 : 1);
+    if (pressed & JVS_UP) {
+        watch_time = !watch_time;
+        moved_at = 0;
     }
-    if (!(held & (JVS_LEFT | JVS_RIGHT))) {
-        again_at = 0;
-        if (aiming && t - aimed_at >= SETTLE_MS) {
+    if (pressed & (JVS_LEFT | JVS_RIGHT)) {
+        way_at = t;
+        glided_at = t + GLIDE_MS;
+        watch_aim(way, more ? MOVE_MORE : MOVE_SECONDS);
+    } else if (way != 0 && way_at != 0 && t > glided_at) {
+        watch_glide(way, more, t);
+    } else if (way == 0) {
+        way_at = 0;
+        if (aiming && !pointing && t - aimed_at >= SETTLE_MS) {
             watch_settle();
         }
     }
@@ -1721,12 +1780,23 @@ static void watch_test_moves(void) {
 int net_watch_progress(int* at, int* of) {
     double rate = shared.rate / 1000.0;
     if (role != WATCH || !booted || over || rate <= 0 ||
-        !(watch_paused || aiming || (moved_at != 0 && now_ms() - moved_at < SHOWN_MS))) {
+        !(watch_paused || watch_time || aiming || (moved_at != 0 && now_ms() - moved_at < SHOWN_MS))) {
         return 0;
     }
-    *at = (int)((aiming ? aim : next < watch_from ? watch_from : next) / rate);
-    *of = (int)(replay_frames() / rate);
+    *of = (int)((watch_going() ? newest_start() : replay_frames()) / rate);     /* live: as far on as it can be watched */
+    *at = net_watch_newest() ? *of : (int)(watch_at() / rate);
+    *at = *at < *of ? *at : *of;
     return 1;
+}
+
+int net_watch_newest(void) {
+    return role == WATCH && watch_going() && (aiming ? aim_newest : watch_follow && !watch_paused);
+}
+
+int net_watch_moved(void) {
+    int was = moved;
+    moved = 0;
+    return was;
 }
 
 int net_watch_skipping(void) {
@@ -1816,8 +1886,8 @@ static int watch_start(void) {
     }
     watch_paused = 0, watch_first = 1, watch_held = ~0u;
     watch_follow &= watch_live;
-    move_base = 0, moved_at = start_at = again_at = down_at = 0;
-    aiming = 0;
+    move_base = 0, moved_at = start_at = way_at = down_at = 0;
+    aiming = pointing = watch_time = moved = 0;
     watch_log = getenv("CVS2_REPLAY_LOG") != NULL ? fopen(getenv("CVS2_REPLAY_LOG"), "w") : NULL;
     watch_same = watch_same && !(lockstep && (watch_from > 0 || watch_log != NULL)) && getenv("CVS2_REPLAY_PEER") == NULL &&
                  getenv("CVS2_FRAMES") != NULL;     /* a test's: its saves would leave the log none for going back */
@@ -1884,6 +1954,7 @@ static int watch_has(void) {
     if (watch_follow && have > next + TOO_LATE && next >= watch_from) {
         watch_from = newest_start(), move_base = next;
         watch_skip_ms = 0;
+        moved = 1;
     }
     return !watch_dry;
 }
@@ -1937,11 +2008,11 @@ static int watch_turn(HOST_INPUT* in) {
         in->player[0] &= PLAYER_BITS, in->player[1] &= PLAYER_BITS;
         in->test = 0;
         input_opposites(in);
-        board_resim = skipping;
+        board_resim = snd_skipping = skipping;
         running = skipping ? -1 : (int)next;
         naomi_run_frame();
         running = -1;
-        board_resim = 0;
+        board_resim = snd_skipping = 0;
         if (naomi_program() != NULL && naomi_program()->fight != NULL) {
             HOST_FIGHT now;
             naomi_program()->fight(&now);

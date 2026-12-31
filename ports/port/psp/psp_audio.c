@@ -38,6 +38,7 @@
 #include "snd_lines.h"
 
 #define BLOCK 512                   /* samples in each output */
+#define VOLUME (PSP_AUDIO_VOLUME_MAX * 63 / 100)    /* 4 dB down: the PSP's speakers crackle at full volume */
 #define RING 8192                   /* samples kept for it: about 11 frames */
 #define FRAME 736                   /* samples in a frame, near enough */
 #define TARGET (3 * FRAME)          /* samples kept queued */
@@ -569,9 +570,10 @@ void host_snd_hold(int hold) {
     }
 }
 
+/* two blocks in turn: sceAudio gives the thread back as a block starts to play, and reads it until its end */
 static int play_thread(SceSize args, void* argp) {
-    static int16_t block[BLOCK * 2] __attribute__((aligned(64)));
-    int i, c, n, was_dry = 0;
+    static int16_t blocks[2][BLOCK * 2] __attribute__((aligned(64)));
+    int i, c, n, turn = 0, was_dry = 0;
     uint32_t fcr, p;
     (void)args;
     (void)argp;
@@ -580,6 +582,7 @@ static int play_thread(SceSize args, void* argp) {
     fcr = (fcr & ~0x00000F83u) | 0x01000000u;
     __asm__ volatile("ctc1 %0, $31" : : "r"(fcr));
     while (!quit) {
+        int16_t *block = blocks[turn], *before = blocks[!turn];
         uint32_t used = head - tail;
         coro_psp_fpu_keep("the sound out thread's block");
         if (fill && used < TARGET) {
@@ -601,7 +604,7 @@ static int play_thread(SceSize args, void* argp) {
         } else {
             /* run dry: what is left played, then its last sample brought down to silence, not cut */
             for (c = 0; c < 2; c++) {
-                int32_t v = block[((n > 0 ? n : BLOCK) - 1) * 2 + c];   /* or where the block before left off */
+                int32_t v = n > 0 ? block[(n - 1) * 2 + c] : before[(BLOCK - 1) * 2 + c];   /* or the block before's */
                 for (i = n; i < BLOCK; i++) {
                     block[i * 2 + c] = i - n >= FADE ? 0 : (int16_t)(v * (FADE - (i - n)) / FADE);
                 }
@@ -614,7 +617,8 @@ static int play_thread(SceSize args, void* argp) {
             ran_dry++;
         }
         jump_check(block, p, n);
-        sceAudioOutputPannedBlocking(channel, PSP_AUDIO_VOLUME_MAX, PSP_AUDIO_VOLUME_MAX, block);
+        sceAudioOutputPannedBlocking(channel, VOLUME, VOLUME, block);
+        turn = !turn;
     }
     return 0;
 }
