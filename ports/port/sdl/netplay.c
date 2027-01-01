@@ -34,6 +34,10 @@ static void wait_ms(int ms) {
     SDL_Delay((Uint32)ms);
 }
 
+void net_window(SDL_Window* window) {
+    win = win != NULL ? window : NULL;
+}
+
 /* the screens, not a test run's */
 static int screens(void) {
     return win != NULL && getenv("CVS2_FRAMES") == NULL;

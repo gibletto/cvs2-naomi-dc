@@ -1,14 +1,30 @@
 /*
  * display_win32.c  What Windows says of the display a window is on: whether NVIDIA's driver has its variable
  * refresh on (NVAPI, read only), and the refreshes' clock (the compositor's timing). Both libraries are loaded as
- * they are needed, and either may be missing.
+ * they are needed, and either may be missing. And a key held as the game's window is made again.
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <dwmapi.h>
+#include <stdbool.h>
 #include <string.h>
 
 #include "display_win32.h"
+
+/* SDL's message hook: false drops one. A key held goes on repeating into a window made since, where SDL would take it
+   as pressed again: each window hears only of the keys pressed in it */
+bool __cdecl display_keys(void* unused, MSG* m) {
+    static HWND pressed_in[256];
+    int key = (int)(m->wParam & 255);
+    (void)unused;
+    if (m->message != WM_KEYDOWN && m->message != WM_SYSKEYDOWN) {
+        return true;
+    }
+    if (!(m->lParam & (1L << 30))) {        /* not down before */
+        pressed_in[key] = m->hwnd;
+    }
+    return pressed_in[key] == m->hwnd;
+}
 
 /* NVAPI's entry points by their ids (nvapi_interface.h); each NVAPI_INTERFACE is __cdecl */
 typedef void*(__cdecl* NV_QUERY)(unsigned id);

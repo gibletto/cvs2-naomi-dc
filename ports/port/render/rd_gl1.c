@@ -1126,6 +1126,7 @@ static double depth_of(float z) {
 static int fog_on;
 static float ramp_w0, ramp_k;       /* s = (w - w0) * k */
 static uint8_t ramp[RAMP * 4], ramp_sent[RAMP * 4];
+static float ramp_made[2 + 128 + 1];    /* the range, density and table the ramp was made from */
 static uint16_t ramp_nz[RAMP + 1];  /* the ramp's non-zero entries before each */
 
 /* rd_soft.c's: the fog table at 1/w z */
@@ -1178,14 +1179,13 @@ static void fog_ramp(uint32_t lo, uint32_t hi) {
     ramp_w0 = w0;
     ramp_k = 1.0f / (w1 - w0);
     {
-        static float made[2 + 128 + 1];
         float now[2 + 128 + 1];
         now[0] = w0, now[1] = w1, now[2] = frame_fog->density;
         memcpy(&now[3], frame_fog->table, sizeof frame_fog->table);
-        if (memcmp(now, made, sizeof now) == 0) {
+        if (memcmp(now, ramp_made, sizeof now) == 0) {
             return;
         }
-        memcpy(made, now, sizeof now);
+        memcpy(ramp_made, now, sizeof now);
     }
     for (i = 0; i < RAMP; i++) {
         float w = w0 + ((float)i + 0.5f) * (w1 - w0) / RAMP;
@@ -3819,6 +3819,7 @@ int rd_gl1_init(RD_GL_PROC proc) {
     dummy_tex = small_texture(1, white);
     memset(ramp, 0, sizeof ramp);
     memset(ramp_sent, 0, sizeof ramp_sent);
+    memset(ramp_made, 0, sizeof ramp_made);
     fog_tex = small_texture(RAMP, ramp);
     gs.u[0].tex = fog_tex;
     glGenTextures(NAMES, names);

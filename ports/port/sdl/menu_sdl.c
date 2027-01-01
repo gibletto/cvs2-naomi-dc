@@ -1547,7 +1547,9 @@ int menu_event(const SDL_Event* e) {
     } else if (page_way(e) != 0) {
     } else if (e->type == SDL_EVENT_KEY_DOWN) {
         SDL_Scancode k = key_scancode(e);
-        act(k == SDL_SCANCODE_UP, k == SDL_SCANCODE_DOWN, k == SDL_SCANCODE_LEFT, k == SDL_SCANCODE_RIGHT,
+        int again = e->key.repeat && (row == ROW_RENDERER || row == ROW_FULL);     /* those change once a press */
+        act(k == SDL_SCANCODE_UP, k == SDL_SCANCODE_DOWN, k == SDL_SCANCODE_LEFT && !again,
+            k == SDL_SCANCODE_RIGHT && !again,
             (k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_KP_ENTER) && !e->key.repeat,
             k == SDL_SCANCODE_DELETE || k == SDL_SCANCODE_BACKSPACE,
             (k == SDL_SCANCODE_ESCAPE || k == SDL_SCANCODE_F1) && !e->key.repeat);

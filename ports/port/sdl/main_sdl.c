@@ -1434,15 +1434,58 @@ static void close_renderer(void) {
 #endif
 }
 
+#if defined(CVS2_SDL3) && defined(_WIN32)
+/* Windows gives Vulkan and Direct3D no swapchain in a window that OpenGL has drawn in after one of theirs (access
+   denied), so the renderer after OpenGL gets a new window, as SDL gives OpenGL itself: the same place, size and
+   full screen */
+static void window_again(void) {
+    SDL_Window* old = window;
+    SDL_Window* made;
+    int kind = fullscreen_kind(), x, y, w, h;
+    if (kind != FULL_OFF) {
+        SDL_SetWindowFullscreen(old, false);
+        SDL_SyncWindow(old);
+    }
+    SDL_GetWindowPosition(old, &x, &y);
+    SDL_GetWindowSize(old, &w, &h);
+    made = SDL_CreateWindow(SDL_GetWindowTitle(old), w, h, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN |
+                                                               (SDL_GetWindowFlags(old) & SDL_WINDOW_MAXIMIZED));
+    if (made != NULL) {
+        SDL_SetWindowMinimumSize(made, RD_WIDTH / 2, RD_HEIGHT / 2);
+        SDL_SetWindowPosition(made, x, y);
+        SDL_DestroyWindow(old);
+        window = made;
+#ifdef CVS2_NETPLAY
+        net_window(window);
+#endif
+    }
+    if (kind != FULL_OFF) {
+        fullscreen_set(kind);
+    }
+    SDL_ShowWindow(window);
+    SDL_RaiseWindow(window);
+    SDL_SyncWindow(window);
+}
+#else
+#define window_again()
+#endif
+
 int renderer_set(int want) {
 #ifdef CVS2_SDL3
+    int was_gl = glr;
     if (want == renderer_kind()) {
         return want;
     }
     read_frame();
     close_renderer();
+    if (was_gl) {
+        window_again();
+    }
     if (!make_renderer(want)) {
         host_log("no renderer: %s", SDL_GetError());
+    }
+    if (was_gl || glr) {
+        SDL_ResetKeyboard();    /* a new window: a key let go as it was made may have told the old one */
     }
     frame_read = 1;     /* frame holds the last picture */
     return renderer_kind();
@@ -2333,6 +2376,9 @@ int main(int argc, char** argv) {
     }
 #endif
 #ifdef CVS2_SDL3
+#ifdef _WIN32
+    SDL_SetWindowsMessageHook(display_keys, NULL);
+#endif
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | (test_run ? 0 : SDL_INIT_GAMEPAD))) {
 #else
     SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
